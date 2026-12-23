@@ -261,7 +261,7 @@ export class FakeTms {
         if (body.mode !== "prepaid") return err(422, "BAD_MODE", "mode must be prepaid");
         s.payment_mode = "PREPAID_PENDING";
         s.payment_link = `https://pay.dellivery.example/${awb}`;
-        s.timeline.push({ at, event: "PAYMENT_MODE_CHANGED", detail: "prepaid" });
+        s.timeline.push({ at, event: "PAYMENT_LINK_SENT", detail: "prepaid" });
         break;
       }
       case "rto": {

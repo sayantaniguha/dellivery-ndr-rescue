@@ -16,7 +16,8 @@
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
     "smoke:tms": "tsx scripts/smoke-tms.ts",
-    "eval:nlu": "tsx scripts/eval-nlu.ts"
+    "eval:nlu": "tsx scripts/eval-nlu.ts",
+    "eval:conversations": "tsx scripts/eval-conversations.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

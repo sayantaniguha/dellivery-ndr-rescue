@@ -1,0 +1,295 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, eq } from "drizzle-orm";
+import type { Db } from "../db/client.js";
+import { conversations, llmCalls, messages, ndrs, optOuts, timelineEvents, tmsWrites } from "../db/schema.js";
+import { istDate } from "../lib/time.js";
+import type { TmsClient } from "../tms/client.js";
+import { isAmbiguousWriteFailure, TmsHttpError } from "../tms/errors.js";
+import { idempotencyKey } from "../tms/idempotency.js";
+import { type Clock, systemClock } from "../tms/rateLimiter.js";
+import type { WriteResult } from "../tms/types.js";
+import { afterWrite, type ConversationSnapshot, decide, type Draft, windowLabels, type WriteRequest, type WriteResultForFlow } from "./flow.js";
+import type { LlmExtractor } from "./nlu/gemini.js";
+import type { Language } from "./nlu/types.js";
+import { understand } from "./nlu/understand.js";
+import { render, type Reply } from "./templates.js";
+import type { NdrRow } from "../ndr/ingest.js";
+
+type ConversationRow = typeof conversations.$inferSelect;
+
+export interface EngineDeps {
+  db: Db;
+  clientFor: (accountId: number) => Promise<TmsClient>;
+  llm?: LlmExtractor;
+  clock?: Clock;
+  logger?: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void };
+}
+
+const REMINDER_AFTER_MS = 30 * 60_000;
+
+/** Opening language: the NDR's preference, else a guess from the city. Switches after the first reply. */
+export function openingLanguage(ndr: Pick<NdrRow, "preferredLanguage">, city: string): Language {
+  const pref = ndr.preferredLanguage;
+  if (pref === "en" || pref === "hi" || pref === "ta" || pref === "hinglish") return pref;
+  if (/chennai|coimbatore|madurai/i.test(city)) return "ta";
+  if (/delhi|lucknow|patna|jaipur|kanpur|noida|gurugram/i.test(city)) return "hinglish";
+  return "en";
+}
+
+export class ConversationEngine {
+  private readonly clock: Clock;
+  private readonly locks = new Map<string, Promise<unknown>>();
+
+  constructor(private readonly deps: EngineDeps) {
+    this.clock = deps.clock ?? systemClock;
+  }
+
+  /** Open the conversation for an NDR, or return the one already open. Sends the opening message. */
+  async start(ndr: NdrRow, channel: "web" | "eval"): Promise<{ conversationId: string; messages: string[]; created: boolean }> {
+    const { db } = this.deps;
+    const existing = await this.conversationFor(ndr.id);
+    if (existing) return { conversationId: existing.id, messages: await this.botMessages(existing.id), created: false };
+
+    const city = ndr.address.city;
+    const lang = openingLanguage(ndr, city);
+    const today = istDate(this.clock.now());
+    const opening: Reply = {
+      key: "opening",
+      reason: ndr.reasonCode,
+      brand: ndr.brand,
+      amount: Number(ndr.codAmount),
+      ...windowLabels(today, lang),
+    };
+    const id = `conv_${randomBytes(9).toString("base64url")}`;
+    const [created] = await db
+      .insert(conversations)
+      .values({
+        id,
+        ndrRowId: ndr.id,
+        channel,
+        chatToken: randomBytes(18).toString("base64url"),
+        state: "AWAITING_REPLY",
+        language: lang,
+        draft: { draft: {}, asked: ndr.reasonCode === "CUSTOMER_REFUSED" ? "want_it" : undefined },
+        reminderDueAt: new Date(this.clock.now() + REMINDER_AFTER_MS),
+      })
+      .onConflictDoNothing({ target: conversations.ndrRowId })
+      .returning();
+    if (!created) {
+      // Opened at the same moment by the poller and an eval call: use theirs.
+      const theirs = (await this.conversationFor(ndr.id))!;
+      return { conversationId: theirs.id, messages: await this.botMessages(theirs.id), created: false };
+    }
+
+    const text = render(opening, lang);
+    await db.insert(messages).values({ conversationId: id, author: "bot", text, meta: { template: "opening" } });
+    await this.timeline(ndr, id, "CONVERSATION_OPENED", { channel, language: lang });
+    return { conversationId: id, messages: [text], created: true };
+  }
+
+  /**
+   * Handle one customer message and return the bot's replies. Messages in the same conversation
+   * are handled one at a time, and the reply comes only after any TMS write has finished.
+   */
+  handleMessage(conversationId: string, text: string): Promise<string[]> {
+    const previous = this.locks.get(conversationId) ?? Promise.resolve();
+    const run = previous.catch(() => {}).then(() => this.process(conversationId, text));
+    this.locks.set(conversationId, run);
+    run
+      .finally(() => {
+        if (this.locks.get(conversationId) === run) this.locks.delete(conversationId);
+      })
+      .catch(() => {}); // the caller gets the error from `run`
+    return run;
+  }
+
+  private async process(conversationId: string, text: string): Promise<string[]> {
+    const { db } = this.deps;
+    const loaded = await this.load(conversationId);
+    if (!loaded) throw new ConversationNotFound(conversationId);
+    const { conv, ndr } = loaded;
+    const now = new Date(this.clock.now());
+
+    await db.insert(messages).values({ conversationId, author: "customer", text });
+    await db.update(conversations).set({ lastCustomerMessageAt: now, reminderDueAt: null, handoffDueAt: null }).where(eq(conversations.id, conversationId));
+
+    if (conv.humanTakeover) return []; // a person from the desk is replying
+
+    const today = istDate(this.clock.now());
+    const snapshot = toSnapshot(conv, ndr);
+    const u = await understand(
+      text,
+      {
+        today,
+        city: ndr.address.city,
+        reasonCode: ndr.reasonCode,
+        lastQuestion: snapshot.pending ? `Confirm: ${snapshot.pending.action}` : undefined,
+        pii: { name: ndr.customerName, phone: ndr.customerPhone, address: ndr.address },
+        onLlmCall: (c) =>
+          db
+            .insert(llmCalls)
+            .values({ conversationId, model: c.model, purpose: "extract", inputTokens: c.inputTokens, outputTokens: c.outputTokens, latencyMs: c.latencyMs, ok: c.ok, error: c.error })
+            .then(() => {}),
+      },
+      this.deps.llm,
+    );
+    const lang: Language = u.language ?? (conv.language as Language) ?? "en";
+    await this.timeline(ndr, conversationId, "CUSTOMER_REPLIED", { intent: u.intent, source: u.source });
+
+    // Check a 6-digit pincode with the TMS before anything else (Karan: "use it before writing").
+    let pincodeCheck;
+    const pin = u.address?.pincode;
+    if (pin && /^\d{6}$/.test(pin)) {
+      pincodeCheck = await (await this.deps.clientFor(ndr.tmsAccountId)).checkPincode(pin).catch(() => undefined);
+    }
+
+    const env = { today, pincodeCheck };
+    const decision = decide(snapshot, u, env, lang);
+    let replies = decision.replies;
+    let next = decision.next;
+
+    if (decision.write) {
+      if (decision.write.action !== "opt-out") await this.timeline(ndr, conversationId, "CUSTOMER_CONFIRMED", { action: decision.write.action });
+      const result = await this.performWrite(conv, ndr, decision.write);
+      const after = afterWrite(next, decision.write, result, env, lang);
+      replies = [...replies, ...after.replies];
+      next = after.next;
+      if (decision.write.action === "opt-out") await this.recordOptOut(ndr);
+    }
+
+    await this.save(conv, ndr, next, lang, decision.write);
+    const texts = replies.map((r) => render(r, lang));
+    for (const [i, t] of texts.entries()) {
+      await db.insert(messages).values({ conversationId, author: "bot", text: t, meta: { template: replies[i]!.key } });
+    }
+    return texts;
+  }
+
+  /**
+   * Write through the outbox. The row is stored before the call, keyed by an Idempotency-Key
+   * built from the action itself, so every retry (now or after a restart) sends the same key
+   * and the TMS can't book twice. A lost response after a successful write is retried with
+   * that key and comes back as a replay.
+   */
+  private async performWrite(conv: ConversationRow, ndr: NdrRow, write: WriteRequest): Promise<WriteResultForFlow> {
+    const { db } = this.deps;
+    const key = idempotencyKey(ndr.ndrId, write.action, write.payload);
+    await db
+      .insert(tmsWrites)
+      .values({ conversationId: conv.id, tmsAccountId: ndr.tmsAccountId, awb: ndr.awb, action: write.action, payload: write.payload, idempotencyKey: key })
+      .onConflictDoNothing({ target: [tmsWrites.tmsAccountId, tmsWrites.idempotencyKey] });
+    const [row] = await db
+      .select()
+      .from(tmsWrites)
+      .where(and(eq(tmsWrites.tmsAccountId, ndr.tmsAccountId), eq(tmsWrites.idempotencyKey, key)));
+    if (row?.status === "confirmed") {
+      return { ok: true, paymentLink: (row.response as WriteResult | null)?.payment_link };
+    }
+
+    await this.timeline(ndr, conv.id, "TMS_WRITE_SENT", { action: write.action });
+    try {
+      const client = await this.deps.clientFor(ndr.tmsAccountId);
+      const res = await client.write(write.action, ndr.awb, write.payload as never, key);
+      await db
+        .update(tmsWrites)
+        .set({ status: "confirmed", attempts: (row?.attempts ?? 0) + res.attempts, response: res.data, confirmedAt: new Date(this.clock.now()), lastError: null })
+        .where(eq(tmsWrites.id, row!.id));
+      await this.timeline(ndr, conv.id, "TMS_WRITE_CONFIRMED", { action: write.action, attempts: res.attempts, replayed: res.replayed });
+      if (res.replayed) {
+        // The TMS had already applied this write (an earlier response was lost); the same key stopped a second booking.
+        await this.timeline(ndr, conv.id, "DUPLICATE_PREVENTED", { action: write.action });
+      }
+      return { ok: true, paymentLink: res.data.payment_link };
+    } catch (err) {
+      const message = (err as Error).message;
+      if (err instanceof TmsHttpError && !isAmbiguousWriteFailure(err)) {
+        await db.update(tmsWrites).set({ status: "rejected", lastError: `${err.status} ${err.code}` }).where(eq(tmsWrites.id, row!.id));
+        await this.timeline(ndr, conv.id, "TMS_WRITE_REJECTED", { action: write.action, code: err.code });
+        return { ok: false, kind: "rejected", code: err.code };
+      }
+      // Ambiguous: it may or may not have been applied. Keep it pending; a retry with the same key is safe.
+      await db
+        .update(tmsWrites)
+        .set({ status: "pending", lastError: message.slice(0, 200), nextAttemptAt: new Date(this.clock.now() + 60_000) })
+        .where(eq(tmsWrites.id, row!.id));
+      await this.timeline(ndr, conv.id, "TMS_WRITE_PENDING", { action: write.action });
+      this.deps.logger?.warn({ awb: ndr.awb, action: write.action }, "tms write left pending");
+      return { ok: false, kind: "pending" };
+    }
+  }
+
+  private async recordOptOut(ndr: NdrRow): Promise<void> {
+    const phoneHash = createHash("sha256").update(ndr.customerPhone).digest("hex");
+    await this.deps.db.insert(optOuts).values({ tmsAccountId: ndr.tmsAccountId, awb: ndr.awb, phoneHash }).onConflictDoNothing();
+    await this.timeline(ndr, undefined, "OPTED_OUT", {});
+  }
+
+  private async save(conv: ConversationRow, ndr: NdrRow, next: ConversationSnapshot, lang: Language, write?: WriteRequest): Promise<void> {
+    const resolved = next.state === "RESOLVED" && conv.state !== "RESOLVED";
+    const outcome = resolved && write ? { action: write.action, payload: write.payload } : undefined;
+    await this.deps.db
+      .update(conversations)
+      .set({
+        state: next.state,
+        language: lang,
+        pendingOutcome: next.pending ?? null,
+        draft: { draft: next.draft, asked: next.asked },
+        clarifyCount: next.unclearCount,
+        ...(outcome ? { outcome, resolvedAt: new Date(this.clock.now()) } : {}),
+      })
+      .where(eq(conversations.id, conv.id));
+
+    if (next.state !== conv.state) {
+      const events: Partial<Record<string, string>> = { RESOLVED: "RESOLVED", CLOSED_POLITELY: "CLOSED_POLITELY", HANDED_TO_OPS: "HANDED_TO_OPS", AWAITING_CONFIRMATION: "OUTCOME_PROPOSED" };
+      const type = events[next.state];
+      if (type) await this.timeline(ndr, conv.id, type, next.pending ? { action: next.pending.action } : {});
+    }
+  }
+
+  private async timeline(ndr: NdrRow, conversationId: string | undefined, type: string, data: object): Promise<void> {
+    await this.deps.db.insert(timelineEvents).values({ tmsAccountId: ndr.tmsAccountId, awb: ndr.awb, conversationId, type, data });
+  }
+
+  private async conversationFor(ndrRowId: number): Promise<ConversationRow | undefined> {
+    const [row] = await this.deps.db.select().from(conversations).where(eq(conversations.ndrRowId, ndrRowId));
+    return row;
+  }
+
+  private async botMessages(conversationId: string): Promise<string[]> {
+    const rows = await this.deps.db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(and(eq(messages.conversationId, conversationId), eq(messages.author, "bot")))
+      .orderBy(asc(messages.id));
+    return rows.map((r) => r.text);
+  }
+
+  private async load(conversationId: string): Promise<{ conv: ConversationRow; ndr: NdrRow } | undefined> {
+    const [row] = await this.deps.db
+      .select({ conv: conversations, ndr: ndrs })
+      .from(conversations)
+      .innerJoin(ndrs, eq(ndrs.id, conversations.ndrRowId))
+      .where(eq(conversations.id, conversationId));
+    return row;
+  }
+}
+
+export class ConversationNotFound extends Error {
+  constructor(id: string) {
+    super(`No conversation ${id}`);
+  }
+}
+
+function toSnapshot(conv: ConversationRow, ndr: NdrRow): ConversationSnapshot {
+  const stored = (conv.draft ?? {}) as { draft?: Draft; asked?: "want_it" };
+  return {
+    state: conv.state,
+    reasonCode: ndr.reasonCode,
+    brand: ndr.brand,
+    city: ndr.address.city,
+    draft: stored.draft ?? {},
+    pending: (conv.pendingOutcome as WriteRequest | null) ?? undefined,
+    unclearCount: conv.clarifyCount,
+    asked: stored.asked,
+  };
+}

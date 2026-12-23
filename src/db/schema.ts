@@ -87,6 +87,8 @@ export const conversations = pgTable(
     language: text("language"), // en | hi | hinglish | ta
     /** What we're about to confirm with the customer (e.g. {action: "reattempt", date, slot}). */
     pendingOutcome: jsonb("pending_outcome"),
+    /** What's been collected so far (day, slot, address parts) and the question the opening asked. */
+    draft: jsonb("draft").notNull().default({}),
     /** The final outcome, once written (or decided without a write, e.g. close_politely). */
     outcome: jsonb("outcome"),
     humanTakeover: boolean("human_takeover").notNull().default(false),

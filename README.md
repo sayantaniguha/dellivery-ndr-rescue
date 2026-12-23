@@ -25,6 +25,8 @@ Fill in `.env`; every variable is listed in `.env.example`.
 
 Other commands: `npm test`, `npm run typecheck`, `npm run build` then `npm start`, and `npm run smoke:tms`, which checks the TMS client against the real sandbox.
 
+Evals: `npm run eval:nlu` scores how replies are read. `npm run eval:conversations` plays all 300 sample conversations end to end against a fake TMS and scores what ends up in the TMS. Add `-- --chaos` for random TMS errors and lost responses, or `-- --llm` to use Gemini.
+
 ## Test logins
 
 None yet. Ops console logins will be added here once the console is built.
@@ -35,11 +37,11 @@ None yet. Ops console logins will be added here once the console is built.
 |---|---|---|
 | M1 | Discovery note | Done |
 | M2 | TMS integration: retries, rate limiting, pagination, idempotent writes | Done: client, polling and webhook (webhook not yet tested from the live link) |
-| M3 | Conversation agent | Not started |
-| M4 | Write-back and timeline | Tables ready |
+| M3 | Conversation agent | Done: re-attempt, address, prepaid, return, STOP, abuse, off-topic and discount requests, in English, Hinglish, Hindi and Tamil. Reminder and hand-off for silent customers are next |
+| M4 | Write-back and timeline | Done: writes only after the customer confirms, through an outbox; timeline recorded. Background retry of writes the TMS didn't answer is next |
 | M5 | Ops console | Not started |
-| M6 | Safety: PII masking, no promises, STOP | Not started |
-| G1 | Eval harness and cost per rescued shipment | Not started |
+| M6 | Safety: PII masking, no promises, STOP | Done: masked before Gemini, fixed reply templates, STOP calls the TMS opt-out and the bot stays silent after |
+| G1 | Eval harness and cost per rescued shipment | In progress: 279/279 sample outcomes, 0 double bookings under TMS faults. No-reply cases and cost come next |
 | G2 | Per-brand config | Not started |
 
 ## AI usage log
@@ -50,3 +52,4 @@ None yet. Ops console logins will be added here once the console is built.
 | 22 Dec | Claude Code | Compared Gemini models on a Hinglish sample to pick `LLM_MODEL` | I checked the output |
 | 23 Dec | Claude Code | Assisted with boilerplate and edge-case checks for the NDR poller, webhook, and encrypted TMS key storage design | Unit tests against the fake TMS; ran both against the real sandbox |
 | 23 Dec | Claude Code | Generated reworded and held-out test message variations, and helped refine regex rules around my hybrid NLU, Gemini fallback, and PII masking architecture | `npm run eval:nlu`: 100% on the 279 sample replies, 97% on 36 held-out messages with Gemini |
+| 23 Dec | Claude Code | Drafted multilingual reply templates in English, Hinglish, Hindi and Tamil, scaffolded test endpoints/eval scripts around my conversation flow, the two test endpoints, and an end-to-end eval of the sample conversations | `npm run eval:conversations`: 279/279 sample outcomes correct, no shipment written twice with TMS errors injected; played 5 conversations on the real sandbox, which found 2 bugs that were then fixed |

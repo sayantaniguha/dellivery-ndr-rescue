@@ -1,9 +1,12 @@
 import Fastify from "fastify";
+import { ConversationEngine } from "./agent/engine.js";
+import { registerEvalRoutes } from "./agent/evalRoutes.js";
+import { GeminiExtractor } from "./agent/nlu/gemini.js";
 import { loadEnv } from "./config/env.js";
 import { openDatabase } from "./db/client.js";
 import { NdrPoller } from "./ndr/poller.js";
 import { registerWebhookRoute, WebhookProcessor, webhookToken } from "./ndr/webhook.js";
-import { ensureAccount } from "./tms/accounts.js";
+import { accountKey, ensureAccount } from "./tms/accounts.js";
 import { TmsClient } from "./tms/client.js";
 import { LimiterRegistry, TMS_REQUESTS_PER_MINUTE } from "./tms/rateLimiter.js";
 
@@ -26,6 +29,24 @@ const app = Fastify({
 const limiters = new LimiterRegistry(TMS_REQUESTS_PER_MINUTE);
 const tmsClientFor = (apiKey: string) =>
   new TmsClient({ baseUrl: env.TMS_BASE_URL, apiKey, limiter: limiters.for(apiKey), logger: app.log });
+
+// One client per stored TMS key, so each key keeps its own rate limit.
+const clients = new Map<number, Promise<TmsClient>>();
+const clientForAccount = (accountId: number) => {
+  let client = clients.get(accountId);
+  if (!client) {
+    client = accountKey(db, accountId, env.APP_SECRET).then(tmsClientFor);
+    clients.set(accountId, client);
+  }
+  return client;
+};
+
+const llm = env.GEMINI_API_KEY && env.LLM_MODEL ? new GeminiExtractor({ apiKey: env.GEMINI_API_KEY, model: env.LLM_MODEL }) : undefined;
+const engine = new ConversationEngine({ db, clientFor: clientForAccount, llm, logger: app.log.child({ component: "conversation" }) });
+
+if (env.EVAL_HOOKS_ENABLED) {
+  registerEvalRoutes(app, { db, engine, appSecret: env.APP_SECRET, clientForKey: tmsClientFor });
+}
 
 let poller: NdrPoller | undefined;
 if (env.TMS_API_KEY) {

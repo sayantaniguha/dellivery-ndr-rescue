@@ -6,7 +6,8 @@
  * window guarantees "at most N requests in any 60 s", which is easy to reason about.
  *
  * Why priorities: a full NDR sweep is 40 pages, more than a minute's budget. Customer-facing
- * writes and reads must not wait behind background polling.
+ * writes and reads must not wait behind background polling. Background requests also get at
+ * most 3/4 of the window, so a chat that starts mid-sweep still finds free slots.
  */
 
 /** Our budget per key: a little under the TMS limit of 30/min, leaving room for clock drift. */
@@ -37,6 +38,8 @@ export class SlidingWindowLimiter {
   private seq = 0;
   private pausedUntil = 0;
   private pumping = false;
+  private wake?: () => void;
+  private readonly backgroundCap: number;
 
   constructor(
     private readonly maxPerWindow: number,
@@ -44,6 +47,7 @@ export class SlidingWindowLimiter {
     private readonly clock: Clock = systemClock,
   ) {
     if (maxPerWindow < 1) throw new Error("maxPerWindow must be >= 1");
+    this.backgroundCap = Math.max(1, maxPerWindow - Math.floor(maxPerWindow / 4));
   }
 
   /** Resolves, with the time the slot was granted, when this caller may send one request. */
@@ -51,6 +55,7 @@ export class SlidingWindowLimiter {
     return new Promise((resolve) => {
       this.queue.push({ priority, seq: this.seq++, resolve });
       this.queue.sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority] || a.seq - b.seq);
+      this.wake?.(); // a chat request shouldn't wait out a sleep meant for the poller
       void this.pump();
     });
   }
@@ -70,9 +75,10 @@ export class SlidingWindowLimiter {
     this.pumping = true;
     try {
       while (this.queue.length > 0) {
-        const wait = this.msUntilFree();
+        const wait = this.msUntilFree(this.queue[0]!.priority);
         if (wait > 0) {
-          await this.clock.sleep(wait);
+          await Promise.race([this.clock.sleep(wait), new Promise<void>((r) => (this.wake = r))]);
+          this.wake = undefined;
           continue;
         }
         const next = this.queue.shift()!;
@@ -85,11 +91,12 @@ export class SlidingWindowLimiter {
     }
   }
 
-  private msUntilFree(): number {
+  private msUntilFree(priority: Priority): number {
     const now = this.clock.now();
     while (this.sent.length > 0 && this.sent[0]! <= now - this.windowMs) this.sent.shift();
     const pauseWait = this.pausedUntil - now;
-    const windowWait = this.sent.length < this.maxPerWindow ? 0 : this.sent[0]! + this.windowMs - now;
+    const limit = priority === "background" ? this.backgroundCap : this.maxPerWindow;
+    const windowWait = this.sent.length < limit ? 0 : this.sent[this.sent.length - limit]! + this.windowMs - now;
     return Math.max(pauseWait, windowWait, 0);
   }
 }

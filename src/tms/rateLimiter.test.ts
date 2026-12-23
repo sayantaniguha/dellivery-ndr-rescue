@@ -32,6 +32,16 @@ describe("SlidingWindowLimiter", () => {
     expect(order).toEqual(["write", "read", "background"]);
   });
 
+  it("keeps a quarter of the window free of background work for chats", async () => {
+    // A clock that never moves, so whatever waits keeps waiting.
+    const frozen = { now: () => 1_000, sleep: () => new Promise<void>(() => {}) };
+    const limiter = new SlidingWindowLimiter(28, 60_000, frozen);
+    await Promise.all(Array.from({ length: 21 }, () => limiter.acquire("background")));
+    void limiter.acquire("background"); // the 22nd poll request has to wait for the next window...
+    expect(await limiter.acquire("write")).toBe(1_000); // ...but a customer write mid-sweep goes through
+    expect(limiter.pending).toBe(1);
+  });
+
   it("pauses the whole key after a 429 Retry-After", async () => {
     const clock = new ManualClock();
     const limiter = new SlidingWindowLimiter(28, 60_000, clock);
