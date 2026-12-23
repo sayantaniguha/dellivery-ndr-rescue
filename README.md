@@ -48,4 +48,5 @@ None yet. Ops console logins will be added here once the console is built.
 |---|---|---|---|
 | 22 Dec | Claude Code | Project setup, probing the TMS sandbox, TMS client, rate limiter, first draft of the database schema | Unit tests against a fake TMS that injects failures; smoke test against the real sandbox |
 | 22 Dec | Claude Code | Compared Gemini models on a Hinglish sample to pick `LLM_MODEL` | I checked the output |
-| 23 Dec | Claude Code | Checked how the TMS orders its NDR feed; NDR poller, webhook, encrypted storage of TMS keys | Unit tests against the fake TMS; ran both against the real sandbox |
+| 23 Dec | Claude Code | Assisted with boilerplate and edge-case checks for the NDR poller, webhook, and encrypted TMS key storage design | Unit tests against the fake TMS; ran both against the real sandbox |
+| 23 Dec | Claude Code | Generated reworded and held-out test message variations, and helped refine regex rules around my hybrid NLU, Gemini fallback, and PII masking architecture | `npm run eval:nlu`: 100% on the 279 sample replies, 97% on 36 held-out messages with Gemini |

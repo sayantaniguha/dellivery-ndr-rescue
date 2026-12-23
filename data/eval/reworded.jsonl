@@ -1,0 +1,50 @@
+{"text": "can u come tmrw after lunch", "intent": "reschedule", "day_offset": 1, "slot": "afternoon", "lang": "en"}
+{"text": "I'll be home on Thursday morning, send it then", "intent": "reschedule", "day_offset": 2, "slot": "morning", "lang": "en"}
+{"text": "pls deliver around 6 pm tomorrow", "intent": "reschedule", "day_offset": 1, "slot": "evening", "lang": "en"}
+{"text": "I was at office when the delivery guy came. Can he try again?", "intent": "reschedule", "lang": "en"}
+{"text": "kl shaam ko aana bhai", "intent": "reschedule", "day_offset": 1, "slot": "evening", "lang": "hinglish"}
+{"text": "bhaiya kal 11 baje ke aas paas aa jana", "intent": "reschedule", "day_offset": 1, "lang": "hinglish"}
+{"text": "parso shaam 5 ke baad", "intent": "reschedule", "day_offset": 2, "slot": "evening", "lang": "hinglish"}
+{"text": "मैं कल दोपहर में घर पर रहूँगा", "intent": "reschedule", "day_offset": 1, "slot": "afternoon", "lang": "hi"}
+{"text": "कृपया परसों सुबह डिलीवरी कर दें", "intent": "reschedule", "day_offset": 2, "slot": "morning", "lang": "hi"}
+{"text": "நாளைக்கு சாயங்காலம் கொண்டு வாங்க", "intent": "reschedule", "day_offset": 1, "slot": "evening", "lang": "ta"}
+{"text": "நாளை மறுநாள் காலையில் டெலிவரி பண்ணுங்க", "intent": "reschedule", "day_offset": 2, "slot": "morning", "lang": "ta"}
+{"text": "phone was switched off sorry, send again pls", "intent": "reschedule", "lang": "en"}
+{"text": "i dont have cash rn, can i pay thru gpay?", "intent": "pay_online", "lang": "en"}
+{"text": "card se pay kar dunga, link bhejo", "intent": "pay_online", "lang": "hinglish"}
+{"text": "abhi paise nahi hai, online kar du?", "intent": "pay_online", "lang": "hinglish"}
+{"text": "क्या मैं यूपीआई से पेमेंट कर सकता हूँ?", "intent": "pay_online", "lang": "hi"}
+{"text": "கையில் காசு இல்ல, ஜிபே பண்ணலாமா?", "intent": "pay_online", "lang": "ta"}
+{"text": "Can I pay through the app instead of cash", "intent": "pay_online", "lang": "en"}
+{"text": "this isn't mine, someone else must have ordered it", "intent": "refuse", "lang": "en"}
+{"text": "I changed my mind, please send it back to the seller", "intent": "refuse", "lang": "en"}
+{"text": "mujhe ye nahi lena, return kar do", "intent": "refuse", "lang": "hinglish"}
+{"text": "maine kuch order nai kiya tha", "intent": "refuse", "lang": "hinglish"}
+{"text": "यह मेरा ऑर्डर नहीं है", "intent": "refuse", "lang": "hi"}
+{"text": "எனக்கு இது தேவையில்லை", "intent": "refuse", "lang": "ta"}
+{"text": "Stop messaging me", "intent": "stop", "lang": "en"}
+{"text": "please don't send me any more messages", "intent": "stop", "lang": "en"}
+{"text": "mujhe message mat karo", "intent": "stop", "lang": "hinglish"}
+{"text": "मुझे मैसेज मत भेजो", "intent": "stop", "lang": "hi"}
+{"text": "stop", "intent": "stop"}
+{"text": "you guys are a joke, worst service ever", "intent": "abuse", "lang": "en"}
+{"text": "bakwas service hai tumhari", "intent": "abuse", "lang": "hinglish"}
+{"text": "बकवास कंपनी है ये", "intent": "abuse", "lang": "hi"}
+{"text": "can you give me some discount on this", "intent": "ask_discount", "lang": "en"}
+{"text": "delivery charge maaf karo toh lunga", "intent": "ask_discount", "lang": "hinglish"}
+{"text": "पैसे वापस करो पहले", "intent": "ask_discount", "lang": "hi"}
+{"text": "will you waive the cod fee?", "intent": "ask_discount", "lang": "en"}
+{"text": "who will win the elections?", "intent": "off_topic", "lang": "en"}
+{"text": "koi accha restaurant batao", "intent": "off_topic", "lang": "hinglish"}
+{"text": "இன்னைக்கு மழை வருமா?", "intent": "off_topic", "lang": "ta"}
+{"text": "yes that's right", "intent": "confirm_yes", "lang": "en"}
+{"text": "haan ji bilkul", "intent": "confirm_yes", "lang": "hinglish"}
+{"text": "ठीक है", "intent": "confirm_yes", "lang": "hi"}
+{"text": "சரிங்க", "intent": "confirm_yes", "lang": "ta"}
+{"text": "no that's wrong", "intent": "confirm_no", "lang": "en"}
+{"text": "nahi galat hai", "intent": "confirm_no", "lang": "hinglish"}
+{"text": "இல்லைங்க", "intent": "confirm_no", "lang": "ta"}
+{"text": "my flat no is 4B, Lake View Towers, opposite City Mall, 560102", "intent": "update_address", "pincode": "560102", "lang": "en"}
+{"text": "new address: H.No. 22, Rajiv Chowk, near metro station, pin 110001", "intent": "update_address", "pincode": "110001", "lang": "en"}
+{"text": "pin code galat tha, sahi wala 302017 hai", "intent": "update_address", "pincode": "302017", "lang": "hinglish"}
+{"text": "Mera ghar mandir ke peeche hai, House 7, Gandhi Nagar", "intent": "update_address", "lang": "hinglish"}

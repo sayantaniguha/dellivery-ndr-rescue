@@ -54,6 +54,7 @@ Schema: `src/db/schema.ts`. Migrations: `drizzle/`.
 ## Trade-offs
 
 - **Code decides, the LLM only reads.** Gemini turns a message into structured data and never chooses an action or writes to the TMS. It's less flexible than a tool-calling agent, but writes are predictable, testable, and can't happen without a confirmation.
+- **Rules first, Gemini only when they can't tell.** Rules answer most replies for free, but only when they're sure; anything else goes to Gemini rather than getting a guess. Addresses are read by the rules only and masked before Gemini, so they never leave our system.
 - **Replies come from fixed templates in four languages.** They're less natural than generated text, but the bot can't promise a discount, and Hindi and Tamil replies come out in their own scripts.
 - **The Idempotency-Key is built from the NDR, the action and its payload.** The sandbox books again for every new key, so every retry, even after a restart, has to send the same one. The outbox stores the key before the first attempt.
 - **Webhook plus polling.** The webhook is fast but drops events, so we poll as well. A full sweep is 40 requests, over a minute of budget. New NDRs are added at the end of the feed, so a normal poll reads only the last page or two, and a full sweep runs every 30 minutes in case pages shifted.

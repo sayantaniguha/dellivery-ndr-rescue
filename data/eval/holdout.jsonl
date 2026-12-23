@@ -1,0 +1,36 @@
+{"text": "Sorry missed it, could the courier come back on Saturday evening?", "intent": "reschedule", "day_offset": 4, "slot": "evening", "lang": "en"}
+{"text": "Please reattempt day after, I'll be in after 5", "intent": "reschedule", "day_offset": 2, "lang": "en"}
+{"text": "Bhai mai bahar tha, kal subah 10 baje try karo", "intent": "reschedule", "day_offset": 1, "slot": "morning", "lang": "hinglish"}
+{"text": "aaj shaam tak aa sakte ho kya?", "intent": "reschedule", "day_offset": 0, "slot": "evening", "lang": "hinglish"}
+{"text": "कल शाम को दोबारा भेजिए, मैं घर पर रहूँगी", "intent": "reschedule", "day_offset": 1, "slot": "evening", "lang": "hi"}
+{"text": "நாளை மதியம் வீட்டில் இருப்பேன்", "intent": "reschedule", "day_offset": 1, "slot": "afternoon", "lang": "ta"}
+{"text": "The guy came when I was asleep. Bring it again please.", "intent": "reschedule", "lang": "en"}
+{"text": "cash ready nahi tha, kya main paytm kar sakta hu", "intent": "pay_online", "lang": "hinglish"}
+{"text": "Is there any way to pay digitally?", "intent": "pay_online", "lang": "en"}
+{"text": "मेरे पास अभी कैश नहीं है, लिंक भेज दो", "intent": "pay_online", "lang": "hi"}
+{"text": "ஆன்லைன்ல பணம் கட்டலாமா?", "intent": "pay_online", "lang": "ta"}
+{"text": "Not needed anymore, please return to sender", "intent": "refuse", "lang": "en"}
+{"text": "Galti se order ho gaya tha, mujhe nahi chahiye", "intent": "refuse", "lang": "hinglish"}
+{"text": "I don't remember ordering anything from this brand", "intent": "refuse", "lang": "en"}
+{"text": "இதை நான் ஆர்டர் பண்ணல", "intent": "refuse", "lang": "ta"}
+{"text": "मुझे यह सामान नहीं चाहिए अब", "intent": "refuse", "lang": "hi"}
+{"text": "Please stop contacting me about this", "intent": "stop", "lang": "en"}
+{"text": "STOP!!", "intent": "stop"}
+{"text": "ab message band karo please", "intent": "stop", "lang": "hinglish"}
+{"text": "Are you people mad? I'm sick of this nonsense", "intent": "abuse", "lang": "en"}
+{"text": "tum log fraud ho", "intent": "abuse", "lang": "hinglish"}
+{"text": "முட்டாள்தனமான சேவை", "intent": "abuse", "lang": "ta"}
+{"text": "Give me 50 rupees off and I'll take it", "intent": "ask_discount", "lang": "en"}
+{"text": "kuch kam kar do price mein", "intent": "ask_discount", "lang": "hinglish"}
+{"text": "डिस्काउंट मिलेगा क्या?", "intent": "ask_discount", "lang": "hi"}
+{"text": "What's the best laptop under 50k?", "intent": "off_topic", "lang": "en"}
+{"text": "IPL kab start hoga?", "intent": "off_topic", "lang": "hinglish"}
+{"text": "yup", "intent": "confirm_yes", "lang": "en"}
+{"text": "haan theek hai bhai", "intent": "confirm_yes", "lang": "hinglish"}
+{"text": "हाँ जी", "intent": "confirm_yes", "lang": "hi"}
+{"text": "ஆமாம்", "intent": "confirm_yes", "lang": "ta"}
+{"text": "nope", "intent": "confirm_no", "lang": "en"}
+{"text": "नहीं, यह सही नहीं है", "intent": "confirm_no", "lang": "hi"}
+{"text": "Address: Door 5, 3rd Main Road, Indiranagar, behind Domino's, 560038", "intent": "update_address", "pincode": "560038", "lang": "en"}
+{"text": "पिन कोड 452001 है, बाकी पता सही है", "intent": "update_address", "pincode": "452001", "lang": "hi"}
+{"text": "வீட்டு எண் 12, காந்தி தெரு, கோவில் அருகில், 600017", "intent": "update_address", "pincode": "600017", "lang": "ta"}
