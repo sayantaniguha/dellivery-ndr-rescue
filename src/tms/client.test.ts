@@ -2,28 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ManualClock } from "../lib/manualClock.js";
 import { routeForLogs, TmsClient } from "./client.js";
 import { isAmbiguousWriteFailure, TmsHttpError, TmsNetworkError, TmsResponseShapeError } from "./errors.js";
-import { FakeTms } from "./fakeTms.js";
+import { FakeTms, fakeNdr as makeNdr } from "./fakeTms.js";
 import { idempotencyKey } from "./idempotency.js";
 import { SlidingWindowLimiter } from "./rateLimiter.js";
-import type { NdrEvent } from "./types.js";
-
-function makeNdr(i: number, overrides: Partial<NdrEvent> = {}): NdrEvent {
-  return {
-    ndr_id: `NDRT${String(i).padStart(5, "0")}`,
-    awb: `DLVT${String(100000 + i)}`,
-    brand: "Plum",
-    reason_code: "CUSTOMER_NOT_REACHABLE",
-    courier_remark: "Phone switched off, no answer at door",
-    attempt_no: 1,
-    attempted_at: "2026-12-21T10:00:00.000Z",
-    payment_mode: "COD",
-    cod_amount: 499,
-    customer: { name: "Test Customer", phone: "9000000000", preferred_language: null },
-    address: { line1: "12, MG Road", city: "Pune", pincode: "411001" },
-    items: [{ sku: "SKU1", name: "Kurta", qty: 1 }],
-    ...overrides,
-  };
-}
 
 function setup(opts: { events?: number; maxRetries?: number; limit?: number } = {}) {
   const clock = new ManualClock(); // Tue 22 Dec 2026, 10:00 IST

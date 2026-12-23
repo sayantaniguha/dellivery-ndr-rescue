@@ -33,7 +33,7 @@ describe("parseEnv", () => {
 
   it("requires secrets in production and lists every missing one", () => {
     expect(() => parseEnv({ NODE_ENV: "production" })).toThrow(
-      /DATABASE_URL[\s\S]*TMS_API_KEY[\s\S]*GEMINI_API_KEY[\s\S]*LLM_MODEL/,
+      /DATABASE_URL[\s\S]*TMS_API_KEY[\s\S]*GEMINI_API_KEY[\s\S]*LLM_MODEL[\s\S]*APP_SECRET/,
     );
   });
 
@@ -44,6 +44,7 @@ describe("parseEnv", () => {
       TMS_API_KEY: "tms-key",
       GEMINI_API_KEY: "gemini-key",
       LLM_MODEL: "some-flash-model",
+      APP_SECRET: "x".repeat(32),
     });
     expect(env.NODE_ENV).toBe("production");
   });

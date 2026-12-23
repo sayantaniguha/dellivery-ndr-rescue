@@ -18,6 +18,10 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PORT: z.coerce.number().int().positive().default(3000),
+    // Where the TMS can reach us; the webhook is registered only when this is set.
+    PUBLIC_BASE_URL: z.preprocess((v) => (v === "" ? undefined : v), z.url().optional()),
+    // Encrypts stored TMS keys. The dev default is for local use only.
+    APP_SECRET: z.string().min(32).default("dev-only-secret-do-not-use-in-production"),
     DATABASE_URL: optionalString,
     TMS_BASE_URL: z.url().default("https://d2fx6o52qv8n2b.cloudfront.net"),
     TMS_API_KEY: optionalString,
@@ -30,6 +34,9 @@ const envSchema = z
     if (env.NODE_ENV !== "production") return;
     for (const key of ["DATABASE_URL", "TMS_API_KEY", "GEMINI_API_KEY", "LLM_MODEL"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "required in production" });
+    }
+    if (env.APP_SECRET.startsWith("dev-only")) {
+      ctx.addIssue({ code: "custom", path: ["APP_SECRET"], message: "set a real secret in production" });
     }
   });
 

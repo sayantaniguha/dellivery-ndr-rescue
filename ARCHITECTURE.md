@@ -8,7 +8,7 @@ Everything runs as one Node.js service (Fastify + TypeScript) on one Postgres da
 flowchart LR
     TMS[(Dellivery TMS)]
     TMS -- webhook --> Ingest
-    Ingest -- poll every few minutes --> TMS
+    Ingest -- poll every minute --> TMS
     Ingest[NDR ingest] --> Engine
 
     Chat[Customer web chat] <--> Engine
@@ -56,7 +56,8 @@ Schema: `src/db/schema.ts`. Migrations: `drizzle/`.
 - **Code decides, the LLM only reads.** Gemini turns a message into structured data and never chooses an action or writes to the TMS. It's less flexible than a tool-calling agent, but writes are predictable, testable, and can't happen without a confirmation.
 - **Replies come from fixed templates in four languages.** They're less natural than generated text, but the bot can't promise a discount, and Hindi and Tamil replies come out in their own scripts.
 - **The Idempotency-Key is built from the NDR, the action and its payload.** The sandbox books again for every new key, so every retry, even after a restart, has to send the same one. The outbox stores the key before the first attempt.
-- **Webhook plus polling.** The webhook is fast but drops events, so we poll as well. A full sweep is 40 requests at 50 NDRs per page, which is over a minute of budget, so polling runs at the lowest priority.
+- **Webhook plus polling.** The webhook is fast but drops events, so we poll as well. A full sweep is 40 requests, over a minute of budget. New NDRs are added at the end of the feed, so a normal poll reads only the last page or two, and a full sweep runs every 30 minutes in case pages shifted.
+- **The webhook is only a hint.** It has no signature, so we take just the AWB from it and read the NDR back from the TMS with our own key. A fake AWB finds nothing.
 - **The rate limiter counts requests in a rolling 60 seconds, per key.** It's stricter than a token bucket and never goes over 30 a minute. It works in memory, so the service runs as a single instance.
 - **Our own web chat, not WhatsApp.** No Meta approval needed, and testers can open it from the live link. The channel is behind one interface, so swapping it later is contained.
 - **Postgres, with PGlite for local work.** Tests and development need no database server, and production uses a hosted Postgres.
