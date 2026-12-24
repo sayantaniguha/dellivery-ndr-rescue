@@ -48,6 +48,9 @@ if (env.EVAL_HOOKS_ENABLED) {
   registerEvalRoutes(app, { db, engine, appSecret: env.APP_SECRET, clientForKey: tmsClientFor });
 }
 
+// Background work: re-sending writes the TMS didn't answer.
+app.addHook("onReady", async () => engine.startJobs());
+
 let poller: NdrPoller | undefined;
 if (env.TMS_API_KEY) {
   const client = tmsClientFor(env.TMS_API_KEY);
@@ -82,6 +85,7 @@ app.get("/health", async () => ({
 
 app.addHook("onClose", async () => {
   poller?.stop();
+  engine.stopJobs();
   await database.close();
 });
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

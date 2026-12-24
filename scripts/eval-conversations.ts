@@ -5,7 +5,7 @@
 //   npm run eval:conversations -- --chaos      random 500s and lost write responses
 import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
-import { ConversationEngine } from "../src/agent/engine.js";
+import { ConversationEngine, MAX_WRITE_ROUNDS } from "../src/agent/engine.js";
 import { addDays } from "../src/agent/flow.js";
 import { GeminiExtractor } from "../src/agent/nlu/gemini.js";
 import { loadEnv } from "../src/config/env.js";
@@ -66,6 +66,7 @@ const misses: string[] = [];
 let doubleWrites = 0;
 let skipped = 0;
 let lostResponses = 0;
+let outages = 0;
 
 for (const [i, s] of samples.entries()) {
   const event = events[i]!;
@@ -78,11 +79,22 @@ for (const [i, s] of samples.entries()) {
   for (const [t, turn] of s.customer_turns.entries()) {
     const last = t === s.customer_turns.length - 1;
     const writesExpected = !["close_politely", "redirect", "no_promise"].includes(s.gold.action);
-    if (chaos && last && writesExpected && random() < 0.3) {
+    const roll = chaos && last && writesExpected ? random() : 1;
+    if (roll < 0.3) {
       tms.failNext("lost-response"); // the write lands, the answer doesn't
       lostResponses++;
+    } else if (roll < 0.4) {
+      tms.failNext(...Array<"500">(6).fill("500")); // down for longer than the client's own retries
+      outages++;
     }
     await engine.handleMessage(conversationId, turn);
+  }
+  // Let the background job finish anything the TMS didn't answer.
+  for (let r = 1; r < MAX_WRITE_ROUNDS; r++) {
+    const [left] = await db.select({ n: sql<number>`count(*)::int` }).from(tmsWrites).where(and(eq(tmsWrites.conversationId, conversationId), eq(tmsWrites.status, "pending")));
+    if (!left!.n) break;
+    clock.advance(2 ** (r - 1) * 60_000);
+    await engine.retryDueWrites();
   }
 
   const ship = tms.shipment(event.awb)!;
@@ -147,6 +159,8 @@ if (chaos) {
   const errors = tms.requests.filter((r) => r.outcome === 500).length;
   const [caught] = await db.select({ n: sql<number>`count(*)::int` }).from(timelineEvents).where(eq(timelineEvents.type, "DUPLICATE_PREVENTED"));
   console.log(`  TMS errors injected: ${errors} (incl. ${lostResponses} lost responses to applied writes); repeat writes caught by the Idempotency-Key: ${caught!.n}`);
+  const [late] = await db.select({ n: sql<number>`count(*)::int` }).from(tmsWrites).where(and(eq(tmsWrites.status, "confirmed"), sql`${tmsWrites.attempts} > 1`));
+  console.log(`  TMS down through a whole write: ${outages} times; writes finished later by the retry job: ${late!.n}`);
 }
 
 const [usage] = await db

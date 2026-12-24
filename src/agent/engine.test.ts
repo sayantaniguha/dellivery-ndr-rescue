@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../db/client.js";
-import { timelineEvents, tmsWrites } from "../db/schema.js";
+import { conversations, messages, timelineEvents, tmsWrites } from "../db/schema.js";
 import { ManualClock } from "../lib/manualClock.js";
 import { ingestNdr } from "../ndr/ingest.js";
 import { ensureAccount } from "../tms/accounts.js";
@@ -10,7 +10,7 @@ import { TmsClient } from "../tms/client.js";
 import { FakeTms, fakeNdr } from "../tms/fakeTms.js";
 import { SlidingWindowLimiter } from "../tms/rateLimiter.js";
 import type { NdrEvent } from "../tms/types.js";
-import { ConversationEngine, openingLanguage } from "./engine.js";
+import { ConversationEngine, MAX_WRITE_ROUNDS, openingLanguage } from "./engine.js";
 import { registerEvalRoutes } from "./evalRoutes.js";
 
 const SECRET = "test-secret-at-least-32-characters-long";
@@ -36,13 +36,23 @@ async function setup(overrides: Partial<NdrEvent> = {}) {
     random: () => 0.5,
   });
   const accountId = await ensureAccount(database.db, `engine-key-${n}`, SECRET);
-  const engine = new ConversationEngine({ db: database.db, clientFor: async () => client, clock });
+  // Tests share one database: each engine only gets a client for its own account.
+  const clientFor = async (id: number) => (id === accountId ? client : Promise.reject(new Error("other test's account")));
+  const engine = new ConversationEngine({ db: database.db, clientFor, clock });
   const { row } = await ingestNdr(database.db, accountId, event, "eval");
   const started = await engine.start(row, "eval");
   const say = (text: string) => engine.handleMessage(started.conversationId, text);
   const timeline = async () =>
     (await database.db.select({ type: timelineEvents.type }).from(timelineEvents).where(and(eq(timelineEvents.tmsAccountId, accountId), eq(timelineEvents.awb, event.awb)))).map((e) => e.type);
-  return { tms, engine, started, say, awb: event.awb, timeline, client };
+  const conversationId = started.conversationId;
+  const lastBot = async () => {
+    const rows = await database.db.select({ text: messages.text, author: messages.author }).from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.id);
+    return rows.at(-1)!;
+  };
+  const state = async () => (await database.db.select({ state: conversations.state }).from(conversations).where(eq(conversations.id, conversationId)))[0]!.state;
+  const write = async (action: string) =>
+    (await database.db.select().from(tmsWrites).where(and(eq(tmsWrites.conversationId, conversationId), eq(tmsWrites.action, action as never))))[0]!;
+  return { tms, engine, started, say, awb: event.awb, timeline, client, clock, lastBot, state, write };
 }
 
 describe("conversation engine", () => {
@@ -127,6 +137,67 @@ describe("conversation engine", () => {
     expect(openingLanguage({ preferredLanguage: null }, "Chennai")).toBe("ta");
     expect(openingLanguage({ preferredLanguage: null }, "Lucknow")).toBe("hinglish");
     expect(openingLanguage({ preferredLanguage: null }, "Pune")).toBe("en");
+  });
+});
+
+describe("retrying writes the TMS didn't answer", () => {
+  const down = Array<"500">(6).fill("500"); // more than the client's own retries
+
+  it("books the re-attempt later and tells the customer", async () => {
+    const { tms, engine, say, awb, clock, lastBot, state } = await setup();
+    await say("tomorrow afternoon");
+    tms.failNext(...down);
+    expect((await say("yes"))[0]).toContain("updating");
+    expect(await state()).toBe("WRITING");
+
+    await engine.retryDueWrites(); // not due yet
+    expect(tms.shipment(awb)!.next_attempt).toBeNull();
+    clock.advance(60_000);
+    await engine.retryDueWrites();
+    expect(tms.shipment(awb)!.next_attempt).toEqual({ date: "2026-12-23", slot: "afternoon" });
+    expect(await state()).toBe("RESOLVED");
+    expect((await lastBot()).text).toMatch(/^Done. Your delivery is booked for Wed, 23 Dec/);
+  });
+
+  it("confirms a write the TMS applied but never answered, without booking twice", async () => {
+    const { tms, engine, say, awb, clock, timeline, write } = await setup();
+    await say("I don't want it");
+    tms.failNext("lost-response", ...down.slice(1));
+    await say("yes");
+    clock.advance(60_000);
+    await engine.retryDueWrites();
+    expect(tms.shipment(awb)!.status).toBe("RTO_CONFIRMED");
+    expect((await write("rto")).status).toBe("confirmed");
+    expect(await timeline()).toContain("DUPLICATE_PREVENTED");
+  });
+
+  it("gives up after a few rounds and hands the conversation to the desk", async () => {
+    const { tms, engine, say, clock, lastBot, state, write, timeline } = await setup();
+    await say("tomorrow morning");
+    tms.failNext(...Array<"500">(6 * MAX_WRITE_ROUNDS).fill("500"));
+    await say("yes");
+    for (let i = 0; i < MAX_WRITE_ROUNDS; i++) {
+      clock.advance(15 * 60_000);
+      await engine.retryDueWrites();
+    }
+    expect((await write("reattempt")).status).toBe("failed");
+    expect(await state()).toBe("HANDED_TO_OPS");
+    expect((await lastBot()).text).toContain("colleague");
+    expect(await timeline()).toEqual(expect.arrayContaining(["TMS_WRITE_FAILED", "HANDED_TO_OPS"]));
+  });
+
+  it("still finishes the write after a STOP, but sends nothing", async () => {
+    const { tms, engine, say, awb, clock, lastBot, state } = await setup();
+    await say("tomorrow evening");
+    tms.failNext(...down);
+    await say("yes");
+    await say("STOP");
+    const before = await lastBot();
+    clock.advance(60_000);
+    await engine.retryDueWrites();
+    expect(tms.shipment(awb)!.next_attempt).toEqual({ date: "2026-12-23", slot: "evening" });
+    expect(await state()).toBe("OPTED_OUT");
+    expect(await lastBot()).toEqual(before);
   });
 });
 

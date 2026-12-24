@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, lte } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { conversations, llmCalls, messages, ndrs, optOuts, timelineEvents, tmsWrites } from "../db/schema.js";
 import { istDate } from "../lib/time.js";
@@ -27,6 +27,11 @@ export interface EngineDeps {
 
 const REMINDER_AFTER_MS = 30 * 60_000;
 
+/** Rounds of a write before it goes to the desk: the first try, then retries 1, 2, 4 and 8 minutes apart. */
+export const MAX_WRITE_ROUNDS = 5;
+const CLAIM_MS = 5 * 60_000;
+const retryDelayMs = (round: number) => Math.min(2 ** (round - 1), 15) * 60_000;
+
 /** Opening language: the NDR's preference, else a guess from the city. Switches after the first reply. */
 export function openingLanguage(ndr: Pick<NdrRow, "preferredLanguage">, city: string): Language {
   const pref = ndr.preferredLanguage;
@@ -39,6 +44,7 @@ export function openingLanguage(ndr: Pick<NdrRow, "preferredLanguage">, city: st
 export class ConversationEngine {
   private readonly clock: Clock;
   private readonly locks = new Map<string, Promise<unknown>>();
+  private jobTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: EngineDeps) {
     this.clock = deps.clock ?? systemClock;
@@ -92,8 +98,13 @@ export class ConversationEngine {
    * are handled one at a time, and the reply comes only after any TMS write has finished.
    */
   handleMessage(conversationId: string, text: string): Promise<string[]> {
+    return this.withLock(conversationId, () => this.process(conversationId, text));
+  }
+
+  /** One thing at a time per conversation: customer messages and background retries alike. */
+  private withLock<T>(conversationId: string, fn: () => Promise<T>): Promise<T> {
     const previous = this.locks.get(conversationId) ?? Promise.resolve();
-    const run = previous.catch(() => {}).then(() => this.process(conversationId, text));
+    const run = previous.catch(() => {}).then(fn);
     this.locks.set(conversationId, run);
     run
       .finally(() => {
@@ -101,6 +112,98 @@ export class ConversationEngine {
       })
       .catch(() => {}); // the caller gets the error from `run`
     return run;
+  }
+
+  /** Run the background work that's due. Called every few seconds by startJobs(). */
+  async runDueWork(): Promise<{ retried: number }> {
+    return { retried: await this.retryDueWrites() };
+  }
+
+  startJobs(everyMs = 15_000): void {
+    if (this.jobTimer) return;
+    let running = false;
+    this.jobTimer = setInterval(() => {
+      if (running) return;
+      running = true;
+      this.runDueWork()
+        .catch((err: Error) => this.deps.logger?.warn({ err: err.message }, "background work failed"))
+        .finally(() => (running = false));
+    }, everyMs);
+    this.jobTimer.unref();
+  }
+
+  stopJobs(): void {
+    clearInterval(this.jobTimer);
+    this.jobTimer = undefined;
+  }
+
+  /**
+   * Re-send writes the TMS didn't answer, with the same Idempotency-Key. When one lands, the
+   * customer who was told "I'm updating this now" gets the confirmation. After MAX_WRITE_ROUNDS
+   * the write is marked failed and the conversation goes to the desk.
+   */
+  async retryDueWrites(limit = 20): Promise<number> {
+    const { db } = this.deps;
+    const now = new Date(this.clock.now());
+    const due = await db
+      .select({ id: tmsWrites.id, conversationId: tmsWrites.conversationId })
+      .from(tmsWrites)
+      .where(and(eq(tmsWrites.status, "pending"), lte(tmsWrites.nextAttemptAt, now)))
+      .orderBy(asc(tmsWrites.nextAttemptAt))
+      .limit(limit);
+    let retried = 0;
+    for (const { id, conversationId } of due) {
+      // Claim it, so a second instance (or an overlapping tick) doesn't send it at the same time.
+      const [claimed] = await db
+        .update(tmsWrites)
+        .set({ nextAttemptAt: new Date(this.clock.now() + CLAIM_MS) })
+        .where(and(eq(tmsWrites.id, id), eq(tmsWrites.status, "pending"), lte(tmsWrites.nextAttemptAt, now)))
+        .returning({ id: tmsWrites.id });
+      if (!claimed) continue;
+      retried++;
+      const retry = () => this.retryWrite(id);
+      await (conversationId ? this.withLock(conversationId, retry) : retry()).catch((err: Error) =>
+        this.deps.logger?.warn({ writeId: id, err: err.message }, "write retry failed"),
+      );
+    }
+    return retried;
+  }
+
+  private async retryWrite(writeId: number): Promise<void> {
+    const { db } = this.deps;
+    const [row] = await db.select().from(tmsWrites).where(eq(tmsWrites.id, writeId));
+    if (!row || row.status !== "pending") return;
+    const [ndr] = await db.select().from(ndrs).where(and(eq(ndrs.tmsAccountId, row.tmsAccountId), eq(ndrs.awb, row.awb)));
+    if (!ndr) return;
+    const write = { action: row.action, payload: row.payload } as WriteRequest;
+    const result = await this.attemptWrite(row, ndr, write);
+
+    if (!result.ok && result.kind === "pending" && row.attempts + 1 >= MAX_WRITE_ROUNDS) {
+      await db.update(tmsWrites).set({ status: "failed", nextAttemptAt: null }).where(eq(tmsWrites.id, row.id));
+      await this.timeline(ndr, row.conversationId ?? undefined, "TMS_WRITE_FAILED", { action: row.action, attempts: row.attempts + 1 });
+      this.deps.logger?.warn({ awb: ndr.awb, action: row.action }, "tms write gave up, handed to the desk");
+    }
+
+    // Only a conversation still waiting on this very write hears about it. After a STOP the
+    // write is still finished (the customer asked for it), but nothing more is sent.
+    const loaded = row.conversationId ? await this.load(row.conversationId) : undefined;
+    if (!loaded || loaded.conv.state !== "WRITING") return;
+    const { conv } = loaded;
+    const snapshot = toSnapshot(conv, ndr);
+    const waitingOn = snapshot.pending && idempotencyKey(ndr.ndrId, snapshot.pending.action, snapshot.pending.payload);
+    if (waitingOn !== row.idempotencyKey) return;
+
+    const lang = (conv.language as Language | null) ?? "en";
+    const env = { today: istDate(this.clock.now()) };
+    let after: { replies: Reply[]; next: ConversationSnapshot };
+    if (!result.ok && result.kind === "pending") {
+      if (row.attempts + 1 < MAX_WRITE_ROUNDS) return; // still trying; they've already been told
+      after = { replies: [{ key: "handoff" }], next: { ...snapshot, state: "HANDED_TO_OPS" } };
+    } else {
+      after = afterWrite(snapshot, write, result, env, lang);
+    }
+    await this.save(conv, ndr, after.next, lang, write);
+    await this.sendBot(conv.id, after.replies, lang);
   }
 
   private async process(conversationId: string, text: string): Promise<string[]> {
@@ -158,9 +261,13 @@ export class ConversationEngine {
     }
 
     await this.save(conv, ndr, next, lang, decision.write);
+    return this.sendBot(conversationId, replies, lang);
+  }
+
+  private async sendBot(conversationId: string, replies: Reply[], lang: Language): Promise<string[]> {
     const texts = replies.map((r) => render(r, lang));
     for (const [i, t] of texts.entries()) {
-      await db.insert(messages).values({ conversationId, author: "bot", text: t, meta: { template: replies[i]!.key } });
+      await this.deps.db.insert(messages).values({ conversationId, author: "bot", text: t, meta: { template: replies[i]!.key } });
     }
     return texts;
   }
@@ -182,38 +289,45 @@ export class ConversationEngine {
       .select()
       .from(tmsWrites)
       .where(and(eq(tmsWrites.tmsAccountId, ndr.tmsAccountId), eq(tmsWrites.idempotencyKey, key)));
-    if (row?.status === "confirmed") {
-      return { ok: true, paymentLink: (row.response as WriteResult | null)?.payment_link };
+    if (row!.status === "confirmed") {
+      return { ok: true, paymentLink: (row!.response as WriteResult | null)?.payment_link };
     }
+    return this.attemptWrite(row!, ndr, write);
+  }
 
-    await this.timeline(ndr, conv.id, "TMS_WRITE_SENT", { action: write.action });
+  /** One round: send the write (the client retries a few times inside) and record what happened. */
+  private async attemptWrite(row: typeof tmsWrites.$inferSelect, ndr: NdrRow, write: WriteRequest): Promise<WriteResultForFlow> {
+    const { db } = this.deps;
+    const conversationId = row.conversationId ?? undefined;
+    const round = row.attempts + 1;
+    await this.timeline(ndr, conversationId, "TMS_WRITE_SENT", { action: write.action, round });
     try {
       const client = await this.deps.clientFor(ndr.tmsAccountId);
-      const res = await client.write(write.action, ndr.awb, write.payload as never, key);
+      const res = await client.write(write.action, ndr.awb, write.payload as never, row.idempotencyKey);
       await db
         .update(tmsWrites)
-        .set({ status: "confirmed", attempts: (row?.attempts ?? 0) + res.attempts, response: res.data, confirmedAt: new Date(this.clock.now()), lastError: null })
-        .where(eq(tmsWrites.id, row!.id));
-      await this.timeline(ndr, conv.id, "TMS_WRITE_CONFIRMED", { action: write.action, attempts: res.attempts, replayed: res.replayed });
+        .set({ status: "confirmed", attempts: round, response: res.data, confirmedAt: new Date(this.clock.now()), lastError: null, nextAttemptAt: null })
+        .where(eq(tmsWrites.id, row.id));
+      await this.timeline(ndr, conversationId, "TMS_WRITE_CONFIRMED", { action: write.action, attempts: res.attempts, replayed: res.replayed });
       if (res.replayed) {
         // The TMS had already applied this write (an earlier response was lost); the same key stopped a second booking.
-        await this.timeline(ndr, conv.id, "DUPLICATE_PREVENTED", { action: write.action });
+        await this.timeline(ndr, conversationId, "DUPLICATE_PREVENTED", { action: write.action });
       }
       return { ok: true, paymentLink: res.data.payment_link };
     } catch (err) {
       const message = (err as Error).message;
       if (err instanceof TmsHttpError && !isAmbiguousWriteFailure(err)) {
-        await db.update(tmsWrites).set({ status: "rejected", lastError: `${err.status} ${err.code}` }).where(eq(tmsWrites.id, row!.id));
-        await this.timeline(ndr, conv.id, "TMS_WRITE_REJECTED", { action: write.action, code: err.code });
+        await db.update(tmsWrites).set({ status: "rejected", attempts: round, lastError: `${err.status} ${err.code}`, nextAttemptAt: null }).where(eq(tmsWrites.id, row.id));
+        await this.timeline(ndr, conversationId, "TMS_WRITE_REJECTED", { action: write.action, code: err.code });
         return { ok: false, kind: "rejected", code: err.code };
       }
       // Ambiguous: it may or may not have been applied. Keep it pending; a retry with the same key is safe.
       await db
         .update(tmsWrites)
-        .set({ status: "pending", lastError: message.slice(0, 200), nextAttemptAt: new Date(this.clock.now() + 60_000) })
-        .where(eq(tmsWrites.id, row!.id));
-      await this.timeline(ndr, conv.id, "TMS_WRITE_PENDING", { action: write.action });
-      this.deps.logger?.warn({ awb: ndr.awb, action: write.action }, "tms write left pending");
+        .set({ status: "pending", attempts: round, lastError: message.slice(0, 200), nextAttemptAt: new Date(this.clock.now() + retryDelayMs(round)) })
+        .where(eq(tmsWrites.id, row.id));
+      await this.timeline(ndr, conversationId, "TMS_WRITE_PENDING", { action: write.action, round });
+      this.deps.logger?.warn({ awb: ndr.awb, action: write.action, round }, "tms write left pending");
       return { ok: false, kind: "pending" };
     }
   }
