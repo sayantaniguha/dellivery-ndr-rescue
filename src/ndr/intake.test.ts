@@ -126,6 +126,30 @@ describe("NdrPoller", () => {
     clock.advance(60_000);
     expect((await poller.pollOnce()).kind).toBe("full");
   });
+
+  it("opens nothing for the backlog on a new account, then opens each new NDR", async () => {
+    const { tms, client, accountId, clock, db } = await setup(120);
+    const started: NdrRow[] = [];
+    const poller = new NdrPoller({ db, client, accountId, clock, skipBacklog: true, onNewNdr: (r) => void started.push(r) });
+
+    expect(await poller.pollOnce()).toMatchObject({ kind: "full", added: 120 });
+    expect(started).toHaveLength(0);
+
+    tms.seed([fakeNdr(500)]);
+    await poller.pollOnce();
+    expect(started.map((r) => r.ndrId)).toEqual([fakeNdr(500).ndr_id]);
+  });
+
+  it("after a restart, opens the NDRs that arrived while it was down", async () => {
+    const { tms, client, accountId, clock, db, poller: before } = await setup(20);
+    await before.pollOnce();
+
+    tms.seed([fakeNdr(600), fakeNdr(601)]);
+    const started: NdrRow[] = [];
+    const after = new NdrPoller({ db, client, accountId, clock, skipBacklog: true, onNewNdr: (r) => void started.push(r) });
+    expect(await after.pollOnce()).toMatchObject({ kind: "full", added: 2 });
+    expect(started).toHaveLength(2);
+  });
 });
 
 describe("TMS webhook", () => {

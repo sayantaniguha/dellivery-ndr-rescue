@@ -67,6 +67,11 @@ export async function knownNdrIds(db: Db, accountId: number, ndrIds: string[]): 
   return new Set(rows.map((r) => r.ndrId));
 }
 
+export async function hasAnyNdr(db: Db, accountId: number): Promise<boolean> {
+  const [row] = await db.select({ id: ndrs.id }).from(ndrs).where(eq(ndrs.tmsAccountId, accountId)).limit(1);
+  return row !== undefined;
+}
+
 export async function isKnownAwb(db: Db, accountId: number, awb: string): Promise<boolean> {
   const [row] = await db
     .select({ id: ndrs.id })

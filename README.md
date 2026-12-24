@@ -2,6 +2,8 @@
 
 When a cash-on-delivery order fails, this agent messages the customer on a WhatsApp-style chat in their language. It fixes what it can (a new slot, a corrected address, switching to prepaid) and writes the result back to Dellivery's TMS. The NDR desk can watch every conversation and take over.
 
+Live: https://dellivery-ndr-rescue-8flb.onrender.com (Render free tier, so the first request after a quiet spell can take up to a minute).
+
 Design notes: [ARCHITECTURE.md](ARCHITECTURE.md). Discovery: [docs/discovery.md](docs/discovery.md).
 
 ## Setup
@@ -18,12 +20,14 @@ Fill in `.env`; every variable is listed in `.env.example`.
 
 - `TMS_API_KEY`: create one with `POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants` and body `{"name": "..."}`
 - `GEMINI_API_KEY` and `LLM_MODEL`: from Google AI Studio
-- `DATABASE_URL`: leave it empty to use a local embedded database in `.data/`; use a Postgres URL in production
+- `DATABASE_URL`: leave it empty to use a local embedded database in `.data/`; use a Postgres URL in production (for Supabase, the session pooler URL ending in `?sslmode=verify-full&sslrootcert=certs/supabase-ca.crt`)
 - `APP_SECRET`: any 32+ random characters; encrypts stored TMS keys
 - `PUBLIC_BASE_URL`: the app's public URL; the TMS webhook is registered only when it's set (polling works without it)
 - `EVAL_HOOKS_ENABLED=true` turns on the `/api/eval/*` test endpoints
 
 Other commands: `npm test`, `npm run typecheck`, `npm run build` then `npm start`, and `npm run smoke:tms`, which checks the TMS client against the real sandbox.
+
+Deploy: `render.yaml` is a Render Blueprint. The secrets are entered in the Render dashboard.
 
 Evals: `npm run eval:nlu` scores how replies are read. `npm run eval:conversations` plays all 300 sample conversations end to end against a fake TMS and scores what ends up in the TMS. Add `-- --chaos` for random TMS errors, lost responses and outages, or `-- --llm` to use Gemini.
 
@@ -36,8 +40,8 @@ None yet. Ops console logins will be added here once the console is built.
 | | Requirement | Status |
 |---|---|---|
 | M1 | Discovery note | Done |
-| M2 | TMS integration: retries, rate limiting, pagination, idempotent writes | Done: client, polling and webhook (webhook not yet tested from the live link) |
-| M3 | Conversation agent | Done: re-attempt, address, prepaid, return, STOP, abuse, off-topic and discount requests, in English, Hinglish, Hindi and Tamil. A silent customer gets one reminder, then goes to the desk |
+| M2 | TMS integration: retries, rate limiting, pagination, idempotent writes | Done: client, polling and webhook, tested from the live link |
+| M3 | Conversation agent | Done: each new NDR opens a conversation; re-attempt, address, prepaid, return, STOP, abuse, off-topic and discount requests, in English, Hinglish, Hindi and Tamil. A silent customer gets one reminder, then goes to the desk |
 | M4 | Write-back and timeline | Done: writes only after the customer confirms, through an outbox; writes the TMS didn't answer are retried in the background; timeline recorded |
 | M5 | Ops console | Not started |
 | M6 | Safety: PII masking, no promises, STOP | Done: masked before Gemini, fixed reply templates, STOP calls the TMS opt-out and the bot stays silent after |
@@ -55,3 +59,4 @@ None yet. Ops console logins will be added here once the console is built.
 | 23 Dec | Claude Code | Drafted multilingual reply templates in English, Hinglish, Hindi and Tamil, scaffolded test endpoints/eval scripts around my conversation flow, and an end-to-end eval of the sample conversations | `npm run eval:conversations`: 279/279 sample outcomes correct, no shipment written twice with TMS errors injected; played 5 conversations on the real sandbox, which found 2 bugs that were then fixed |
 | 24 Dec | Claude Code | Background retry of TMS writes that got no answer, with tests, and TMS outages added to the chaos eval | Unit tests against the fake TMS; `npm run eval:conversations -- --chaos`: TMS down through 22 writes, all 22 finished by the retry job, no shipment written twice |
 | 24 Dec | Claude Code | One reminder for customers who go quiet, then hand-off to the desk, with no messages at night; no-reply samples added to the eval | Unit tests with a manual clock; `npm run eval:conversations`: 300/300 sample outcomes, including all 21 no-reply ones |
+| 24 Dec | Claude Code | Render and Supabase deploy setup, and opening a conversation for each new NDR without messaging the ones already in the feed | Unit tests for the backlog rule; on the live app, a new sandbox NDR came in by webhook within seconds |

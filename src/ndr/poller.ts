@@ -2,7 +2,7 @@ import type { Db } from "../db/client.js";
 import type { TmsClient, TmsLogger } from "../tms/client.js";
 import { type Clock, systemClock } from "../tms/rateLimiter.js";
 import type { NdrPage } from "../tms/types.js";
-import { ingestNdr, knownNdrIds, type NdrRow } from "./ingest.js";
+import { hasAnyNdr, ingestNdr, knownNdrIds, type NdrRow } from "./ingest.js";
 
 export interface PollerOptions {
   db: Db;
@@ -14,6 +14,11 @@ export interface PollerOptions {
   /** A full sweep catches anything the cheap tail scan could miss. */
   fullSweepEveryMs?: number;
   onNewNdr?: (row: NdrRow) => Promise<void> | void;
+  /**
+   * Don't call onNewNdr for the NDRs already in the feed when an account is first polled.
+   * Without this, the first sweep would message every customer in a feed of 2,000.
+   */
+  skipBacklog?: boolean;
 }
 
 export interface PollResult {
@@ -41,6 +46,8 @@ export class NdrPoller {
   private lastFullSweepAt = Number.NEGATIVE_INFINITY;
   private timer: NodeJS.Timeout | undefined;
   private stopped = true;
+  /** True while the first sweep of a new account is reading the backlog. */
+  private inBacklog: boolean | undefined;
 
   constructor(private readonly opts: PollerOptions) {
     this.clock = opts.clock ?? systemClock;
@@ -55,6 +62,8 @@ export class NdrPoller {
 
   async fullSweep(): Promise<PollResult> {
     const result: PollResult = { kind: "full", requests: 0, seen: 0, added: 0 };
+    // Decided once: a failed first sweep is retried as backlog too, even though some rows are stored by then.
+    this.inBacklog ??= this.opts.skipBacklog === true && !(await hasAnyNdr(this.opts.db, this.opts.accountId));
     for await (const page of this.opts.client.iterateNdrPages({ status: "open" }, "background")) {
       result.requests++;
       const { added } = await this.ingestPage(page);
@@ -63,6 +72,7 @@ export class NdrPoller {
       this.lastPage = page.page;
     }
     this.lastFullSweepAt = this.clock.now();
+    this.inBacklog = false;
     return result;
   }
 
@@ -101,7 +111,7 @@ export class NdrPoller {
       const { row, isNew } = await ingestNdr(db, accountId, event, "poll");
       if (!isNew) continue; // the webhook got there first
       added++;
-      await onNewNdr?.(row);
+      if (!this.inBacklog) await onNewNdr?.(row);
     }
     return { added };
   }

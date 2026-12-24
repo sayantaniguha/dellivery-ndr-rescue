@@ -4,6 +4,7 @@ import { registerEvalRoutes } from "./agent/evalRoutes.js";
 import { GeminiExtractor } from "./agent/nlu/gemini.js";
 import { loadEnv } from "./config/env.js";
 import { openDatabase } from "./db/client.js";
+import type { NdrRow } from "./ndr/ingest.js";
 import { NdrPoller } from "./ndr/poller.js";
 import { registerWebhookRoute, WebhookProcessor, webhookToken } from "./ndr/webhook.js";
 import { accountKey, ensureAccount } from "./tms/accounts.js";
@@ -57,11 +58,18 @@ if (env.TMS_API_KEY) {
   const accountId = await ensureAccount(db, env.TMS_API_KEY, env.APP_SECRET, "own");
   const log = app.log.child({ component: "ndr-intake" });
 
+  // Every new NDR opens a conversation. A failure is logged and doesn't stop intake.
+  const onNewNdr = (row: NdrRow) =>
+    engine.start(row, "web").then(
+      () => undefined,
+      (err: Error) => log.warn({ awb: row.awb, err: err.message }, "could not open conversation"),
+    );
+
   const token = webhookToken(env.APP_SECRET);
-  const webhooks = new WebhookProcessor({ db, client, accountId, token, logger: log });
+  const webhooks = new WebhookProcessor({ db, client, accountId, token, onNewNdr, logger: log });
   registerWebhookRoute(app, webhooks, token);
 
-  poller = new NdrPoller({ db, client, accountId, logger: log });
+  poller = new NdrPoller({ db, client, accountId, onNewNdr, skipBacklog: true, logger: log });
   app.addHook("onReady", async () => {
     poller!.start();
     if (env.PUBLIC_BASE_URL) {

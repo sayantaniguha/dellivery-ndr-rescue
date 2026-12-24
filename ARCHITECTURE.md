@@ -23,7 +23,7 @@ flowchart LR
     Console[Ops console] <--> DB
 ```
 
-1. A new NDR arrives by webhook or polling.
+1. A new NDR arrives by webhook or polling. The NDRs already in the feed the first time we poll are stored but not messaged.
 2. The engine opens a conversation in the customer's language.
 3. Each customer message is read, first by simple rules (STOP, yes/no, pincodes), then by Gemini for anything else. Gemini returns structured data: intent, day, slot, address parts.
 4. Code checks the result against the business rules and reads it back to the customer.
