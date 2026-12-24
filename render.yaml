@@ -1,0 +1,30 @@
+# Render Blueprint. Secrets marked `sync: false` are entered in the Render dashboard, never here.
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: node
+    region: singapore
+    plan: free
+    # TypeScript is a dev dependency; NODE_ENV=production would otherwise skip it at build time.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EVAL_HOOKS_ENABLED
+        value: "true"
+      - key: APP_SECRET
+        generateValue: true
+      # Supabase session pooler (IPv4), checked against Supabase's CA:
+      # postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres?sslmode=verify-full&sslrootcert=certs/supabase-ca.crt
+      - key: DATABASE_URL
+        sync: false
+      - key: TMS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
