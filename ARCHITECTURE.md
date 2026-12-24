@@ -28,6 +28,7 @@ flowchart LR
 3. Each customer message is read, first by simple rules (STOP, yes/no, pincodes), then by Gemini for anything else. Gemini returns structured data: intent, day, slot, address parts.
 4. Code checks the result against the business rules and reads it back to the customer.
 5. Only after the customer says yes is a write queued in the outbox and sent to the TMS. If the TMS doesn't answer, the customer is told it's being updated, and a background job re-sends the write 1, 2, 4 and 8 minutes later. It confirms with the customer when the write lands, or hands the chat to the desk if it never does.
+6. If the customer goes quiet, they get one reminder after 30 minutes. Two hours after that, or the next time they go quiet, the chat goes to the desk. Nothing is sent between 9 PM and 9 AM; it waits for the morning.
 
 ## Test hooks
 

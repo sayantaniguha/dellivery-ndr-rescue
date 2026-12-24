@@ -115,7 +115,7 @@ const en: Texts = {
   opted_out: () => "Okay. You won't get any more messages from us about this order.",
   unclear: () => "Sorry, I didn't get that. You can reply with a day and time for delivery, a new address, \"pay online\", or \"return\".",
   handoff: () => "I'll ask a colleague from our team to help you. They'll reply here.",
-  reminder: (r) => `Hi again. When should we deliver your ${r.brand} order? Just reply here.`,
+  reminder: (r) => `Hi again, just checking about your ${r.brand} order. Please reply here when you can.`,
   write_pending: () => "Thanks. I'm updating this now and will confirm here shortly.",
   already_done: (_r, l) => `This order is already sorted. For anything else, please contact ${desk[l]}.`,
 };
@@ -157,7 +157,7 @@ const hinglish: Texts = {
   opted_out: () => "Theek hai. Is order ke baare mein aapko ab koi message nahi aayega.",
   unclear: () => "Sorry, samajh nahi aaya. Aap delivery ka din aur time, naya address, \"online pay\" ya \"wapas\" likh sakte hain.",
   handoff: () => "Main hamari team ke ek saathi ko bulata hoon. Woh yahin reply karenge.",
-  reminder: (r) => `Namaste. Aapka ${r.brand} order kab deliver karein? Bas yahin reply kar dijiye.`,
+  reminder: (r) => `Namaste, aapke ${r.brand} order ke baare mein yaad dila rahe the. Jab ho sake, yahin reply kar dijiye.`,
   write_pending: () => "Thank you. Main abhi update kar raha hoon, thodi der mein yahin confirm karunga.",
   already_done: (_r, l) => `Yeh order ho chuka hai. Kisi aur cheez ke liye ${desk[l]} se sampark karein.`,
 };
@@ -199,7 +199,7 @@ const hi: Texts = {
   opted_out: () => "ठीक है। इस ऑर्डर के बारे में आपको अब कोई मैसेज नहीं आएगा।",
   unclear: () => "माफ़ कीजिए, समझ नहीं आया। आप डिलीवरी का दिन और समय, नया पता, \"ऑनलाइन भुगतान\" या \"वापस\" लिख सकते हैं।",
   handoff: () => "मैं हमारी टीम के एक साथी को बुलाता हूँ। वे यहीं जवाब देंगे।",
-  reminder: (r) => `नमस्ते। आपका ${r.brand} ऑर्डर कब डिलीवर करें? बस यहीं जवाब दे दीजिए।`,
+  reminder: (r) => `नमस्ते, आपके ${r.brand} ऑर्डर के बारे में याद दिला रहे थे। जब हो सके, यहीं जवाब दे दीजिए।`,
   write_pending: () => "धन्यवाद। मैं अभी अपडेट कर रहा हूँ, थोड़ी देर में यहीं पुष्टि करूँगा।",
   already_done: (_r, l) => `यह ऑर्डर हो चुका है। किसी और चीज़ के लिए ${desk[l]} से संपर्क करें।`,
 };
@@ -241,7 +241,7 @@ const ta: Texts = {
   opted_out: () => "சரி. இந்த ஆர்டர் பற்றி இனி உங்களுக்கு மெசேஜ் வராது.",
   unclear: () => "மன்னிக்கவும், புரியவில்லை. டெலிவரி நாள் மற்றும் நேரம், புதிய முகவரி, \"ஆன்லைன் பேமென்ட்\" அல்லது \"திருப்பி அனுப்பு\" என்று பதில் அனுப்பலாம்.",
   handoff: () => "எங்கள் குழுவில் ஒருவரை உதவச் சொல்கிறேன். அவர் இங்கே பதில் அளிப்பார்.",
-  reminder: (r) => `வணக்கம். உங்கள் ${r.brand} ஆர்டரை எப்போது டெலிவரி செய்யலாம்? இங்கே பதில் அனுப்புங்கள்.`,
+  reminder: (r) => `வணக்கம், உங்கள் ${r.brand} ஆர்டர் பற்றி நினைவூட்டுகிறோம். முடிந்தபோது இங்கே பதில் அனுப்புங்கள்.`,
   write_pending: () => "நன்றி. இப்போது புதுப்பிக்கிறேன், சிறிது நேரத்தில் இங்கே உறுதி செய்கிறேன்.",
   already_done: (_r, l) => `இந்த ஆர்டர் ஏற்கனவே முடிந்தது. வேறு எதற்கும் ${desk[l]}-ஐத் தொடர்பு கொள்ளுங்கள்.`,
 };

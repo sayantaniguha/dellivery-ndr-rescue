@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, lte } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { conversations, llmCalls, messages, ndrs, optOuts, timelineEvents, tmsWrites } from "../db/schema.js";
-import { istDate } from "../lib/time.js";
+import { type ConversationState, conversations, llmCalls, messages, ndrs, optOuts, timelineEvents, tmsWrites } from "../db/schema.js";
+import { istDate, nextSendableTime } from "../lib/time.js";
 import type { TmsClient } from "../tms/client.js";
 import { isAmbiguousWriteFailure, TmsHttpError } from "../tms/errors.js";
 import { idempotencyKey } from "../tms/idempotency.js";
@@ -25,7 +25,11 @@ export interface EngineDeps {
   logger?: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void };
 }
 
-const REMINDER_AFTER_MS = 30 * 60_000;
+/** Ritu: "One reminder. Then it comes to my team. We don't spam." */
+export const REMINDER_AFTER_MS = 30 * 60_000;
+export const HANDOFF_AFTER_MS = 2 * 60 * 60_000;
+/** States where the bot has asked something and is waiting on the customer. */
+const WAITING: ConversationState[] = ["AWAITING_REPLY", "COLLECTING", "AWAITING_CONFIRMATION"];
 
 /** Rounds of a write before it goes to the desk: the first try, then retries 1, 2, 4 and 8 minutes apart. */
 export const MAX_WRITE_ROUNDS = 5;
@@ -77,7 +81,7 @@ export class ConversationEngine {
         state: "AWAITING_REPLY",
         language: lang,
         draft: { draft: {}, asked: ndr.reasonCode === "CUSTOMER_REFUSED" ? "want_it" : undefined },
-        reminderDueAt: new Date(this.clock.now() + REMINDER_AFTER_MS),
+        reminderDueAt: new Date(nextSendableTime(this.clock.now() + REMINDER_AFTER_MS)),
       })
       .onConflictDoNothing({ target: conversations.ndrRowId })
       .returning();
@@ -115,8 +119,65 @@ export class ConversationEngine {
   }
 
   /** Run the background work that's due. Called every few seconds by startJobs(). */
-  async runDueWork(): Promise<{ retried: number }> {
-    return { retried: await this.retryDueWrites() };
+  async runDueWork(): Promise<{ retried: number; reminded: number; handedOff: number }> {
+    return { retried: await this.retryDueWrites(), reminded: await this.sendDueReminders(), handedOff: await this.handOffSilent() };
+  }
+
+  /** One reminder to a customer who hasn't answered the bot's question. */
+  async sendDueReminders(limit = 50): Promise<number> {
+    return this.forEachDue(conversations.reminderDueAt, limit, async (conv, ndr) => {
+      if (conv.reminderSentAt) return false;
+      const lang = (conv.language as Language | null) ?? "en";
+      await this.sendBot(conv.id, [{ key: "reminder", brand: ndr.brand }], lang);
+      await this.deps.db
+        .update(conversations)
+        .set({ reminderSentAt: new Date(this.clock.now()), handoffDueAt: new Date(nextSendableTime(this.clock.now() + HANDOFF_AFTER_MS)) })
+        .where(eq(conversations.id, conv.id));
+      await this.timeline(ndr, conv.id, "REMINDER_SENT", {});
+      return true;
+    });
+  }
+
+  /** Still silent after the reminder: the desk takes it from here. */
+  async handOffSilent(limit = 50): Promise<number> {
+    return this.forEachDue(conversations.handoffDueAt, limit, async (conv, ndr) => {
+      const lang = (conv.language as Language | null) ?? "en";
+      await this.deps.db.update(conversations).set({ state: "HANDED_TO_OPS" }).where(eq(conversations.id, conv.id));
+      await this.timeline(ndr, conv.id, "HANDED_TO_OPS", { reason: "no_reply" });
+      await this.sendBot(conv.id, [{ key: "handoff" }], lang);
+      return true;
+    });
+  }
+
+  /**
+   * Conversations whose `due` time has passed. Each is claimed by clearing the time (so two
+   * ticks or two instances can't both act), then checked again under the conversation's lock:
+   * a reply, a STOP or a takeover since then cancels it.
+   */
+  private async forEachDue(
+    due: typeof conversations.reminderDueAt | typeof conversations.handoffDueAt,
+    limit: number,
+    act: (conv: ConversationRow, ndr: NdrRow) => Promise<boolean>,
+  ): Promise<number> {
+    const { db } = this.deps;
+    const now = new Date(this.clock.now());
+    const rows = await db.select({ id: conversations.id }).from(conversations).where(lte(due, now)).orderBy(asc(due)).limit(limit);
+    let done = 0;
+    for (const { id } of rows) {
+      const column = due === conversations.reminderDueAt ? { reminderDueAt: null } : { handoffDueAt: null };
+      const [claimed] = await db.update(conversations).set(column).where(and(eq(conversations.id, id), lte(due, now))).returning({ id: conversations.id });
+      if (!claimed) continue;
+      const acted = await this.withLock(id, async () => {
+        const loaded = await this.load(id);
+        if (!loaded || loaded.conv.humanTakeover || !WAITING.includes(loaded.conv.state)) return false;
+        return act(loaded.conv, loaded.ndr);
+      }).catch((err: Error) => {
+        this.deps.logger?.warn({ conversationId: id, err: err.message }, "scheduled message failed");
+        return false;
+      });
+      if (acted) done++;
+    }
+    return done;
   }
 
   startJobs(everyMs = 15_000): void {
@@ -203,6 +264,7 @@ export class ConversationEngine {
       after = afterWrite(snapshot, write, result, env, lang);
     }
     await this.save(conv, ndr, after.next, lang, write);
+    if (WAITING.includes(after.next.state)) await this.waitForReply(conv); // e.g. the TMS refused the day: we've asked again
     await this.sendBot(conv.id, after.replies, lang);
   }
 
@@ -261,7 +323,17 @@ export class ConversationEngine {
     }
 
     await this.save(conv, ndr, next, lang, decision.write);
+    if (WAITING.includes(next.state)) await this.waitForReply(conv);
     return this.sendBot(conversationId, replies, lang);
+  }
+
+  /** The bot has asked something. The one reminder comes first; once it's been used, the next silence goes to the desk. */
+  private async waitForReply(conv: ConversationRow): Promise<void> {
+    const at = (ms: number) => new Date(nextSendableTime(this.clock.now() + ms));
+    await this.deps.db
+      .update(conversations)
+      .set(conv.reminderSentAt ? { handoffDueAt: at(HANDOFF_AFTER_MS) } : { reminderDueAt: at(REMINDER_AFTER_MS) })
+      .where(eq(conversations.id, conv.id));
   }
 
   private async sendBot(conversationId: string, replies: Reply[], lang: Language): Promise<string[]> {

@@ -5,7 +5,7 @@
 //   npm run eval:conversations -- --chaos      random 500s and lost write responses
 import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
-import { ConversationEngine, MAX_WRITE_ROUNDS } from "../src/agent/engine.js";
+import { ConversationEngine, HANDOFF_AFTER_MS, MAX_WRITE_ROUNDS, REMINDER_AFTER_MS } from "../src/agent/engine.js";
 import { addDays } from "../src/agent/flow.js";
 import { GeminiExtractor } from "../src/agent/nlu/gemini.js";
 import { loadEnv } from "../src/config/env.js";
@@ -64,18 +64,18 @@ const writeEvents = ["REATTEMPT_SCHEDULED", "ADDRESS_UPDATED", "PAYMENT_LINK_SEN
 const byAction = new Map<string, { ok: number; total: number }>();
 const misses: string[] = [];
 let doubleWrites = 0;
-let skipped = 0;
+const quiet: { sample: (typeof samples)[number]; awb: string; conversationId: string }[] = [];
 let lostResponses = 0;
 let outages = 0;
 
 for (const [i, s] of samples.entries()) {
   const event = events[i]!;
-  if (s.customer_turns.length === 0) {
-    skipped++; // no_reply: needs the reminder scheduler, scored once that's built
-    continue;
-  }
   const { row } = await ingestNdr(db, accountId, event, "eval");
   const { conversationId } = await engine.start(row, "eval");
+  if (s.customer_turns.length === 0) {
+    quiet.push({ sample: s, awb: event.awb, conversationId }); // no_reply: scored below, once the clock has moved on
+    continue;
+  }
   for (const [t, turn] of s.customer_turns.entries()) {
     const last = t === s.customer_turns.length - 1;
     const writesExpected = !["close_politely", "redirect", "no_promise"].includes(s.gold.action);
@@ -149,11 +149,30 @@ for (const [i, s] of samples.entries()) {
   if (!ok) misses.push(`${s.conversation_id} ${g.action} [${s.language}] state=${conv!.state} writes=${writes} bot=${templates.join(">")} | ${s.customer_turns.join(" / ")}`);
 }
 
+// No reply: let the clock run past the reminder and the hand-off, then check each one got
+// exactly one reminder, was handed to the desk, and nothing was written to the TMS.
+for (const wait of [REMINDER_AFTER_MS, HANDOFF_AFTER_MS]) {
+  clock.advance(wait);
+  while (Object.values(await engine.runDueWork()).some((n) => n > 0));
+}
+for (const { sample: s, awb, conversationId } of quiet) {
+  const [conv] = await db.select().from(conversations).where(eq(conversations.id, conversationId));
+  const templates = (await db.select({ meta: messages.meta }).from(messages).where(and(eq(messages.conversationId, conversationId), eq(messages.author, "bot")))).map(
+    (m) => (m.meta as { template?: string }).template,
+  );
+  const writes = writeEvents.reduce((n, e) => n + tms.countEvents(awb, e), 0);
+  const ok = writes === 0 && conv!.state === "HANDED_TO_OPS" && templates.join(">") === "opening>reminder>handoff";
+  const bucket = byAction.get("no_reply") ?? { ok: 0, total: 0 };
+  bucket.total++;
+  if (ok) bucket.ok++;
+  byAction.set("no_reply", bucket);
+  if (!ok) misses.push(`${s.conversation_id} no_reply [${s.language}] state=${conv!.state} writes=${writes} bot=${templates.join(">")}`);
+}
+
 const total = [...byAction.values()].reduce((a, b) => ({ ok: a.ok + b.ok, total: a.total + b.total }), { ok: 0, total: 0 });
 console.log(`\nOutcome accuracy${useLlm ? " (rules + Gemini)" : " (rules only)"}${chaos ? ", with TMS faults" : ""}`);
 for (const [action, b] of [...byAction].sort()) console.log(`  ${action.padEnd(15)} ${b.ok}/${b.total}`);
 console.log(`  ${"total".padEnd(15)} ${total.ok}/${total.total} (${((100 * total.ok) / total.total).toFixed(1)}%)`);
-console.log(`  not scored yet: ${skipped} no_reply conversations (need the reminder scheduler)`);
 console.log(`  shipments written more than once: ${doubleWrites}`);
 if (chaos) {
   const errors = tms.requests.filter((r) => r.outcome === 500).length;

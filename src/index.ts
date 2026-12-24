@@ -48,7 +48,7 @@ if (env.EVAL_HOOKS_ENABLED) {
   registerEvalRoutes(app, { db, engine, appSecret: env.APP_SECRET, clientForKey: tmsClientFor });
 }
 
-// Background work: re-sending writes the TMS didn't answer.
+// Background work: re-sending writes the TMS didn't answer, reminders, hand-offs for silent chats.
 app.addHook("onReady", async () => engine.startJobs());
 
 let poller: NdrPoller | undefined;

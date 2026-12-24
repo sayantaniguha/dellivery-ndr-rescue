@@ -37,11 +37,11 @@ None yet. Ops console logins will be added here once the console is built.
 |---|---|---|
 | M1 | Discovery note | Done |
 | M2 | TMS integration: retries, rate limiting, pagination, idempotent writes | Done: client, polling and webhook (webhook not yet tested from the live link) |
-| M3 | Conversation agent | Done: re-attempt, address, prepaid, return, STOP, abuse, off-topic and discount requests, in English, Hinglish, Hindi and Tamil. Reminder and hand-off for silent customers are next |
+| M3 | Conversation agent | Done: re-attempt, address, prepaid, return, STOP, abuse, off-topic and discount requests, in English, Hinglish, Hindi and Tamil. A silent customer gets one reminder, then goes to the desk |
 | M4 | Write-back and timeline | Done: writes only after the customer confirms, through an outbox; writes the TMS didn't answer are retried in the background; timeline recorded |
 | M5 | Ops console | Not started |
 | M6 | Safety: PII masking, no promises, STOP | Done: masked before Gemini, fixed reply templates, STOP calls the TMS opt-out and the bot stays silent after |
-| G1 | Eval harness and cost per rescued shipment | In progress: 279/279 sample outcomes, 0 double bookings with TMS errors and outages. No-reply cases and cost come next |
+| G1 | Eval harness and cost per rescued shipment | In progress: 300/300 sample outcomes, 0 double bookings with TMS errors and outages. Cost per rescued shipment comes next |
 | G2 | Per-brand config | Not started |
 
 ## AI usage log
@@ -54,3 +54,4 @@ None yet. Ops console logins will be added here once the console is built.
 | 23 Dec | Claude Code | Generated reworded and held-out test message variations, and helped refine regex rules around my hybrid NLU, Gemini fallback, and PII masking architecture | `npm run eval:nlu`: 100% on the 279 sample replies, 97% on 36 held-out messages with Gemini |
 | 23 Dec | Claude Code | Drafted multilingual reply templates in English, Hinglish, Hindi and Tamil, scaffolded test endpoints/eval scripts around my conversation flow, and an end-to-end eval of the sample conversations | `npm run eval:conversations`: 279/279 sample outcomes correct, no shipment written twice with TMS errors injected; played 5 conversations on the real sandbox, which found 2 bugs that were then fixed |
 | 24 Dec | Claude Code | Background retry of TMS writes that got no answer, with tests, and TMS outages added to the chaos eval | Unit tests against the fake TMS; `npm run eval:conversations -- --chaos`: TMS down through 22 writes, all 22 finished by the retry job, no shipment written twice |
+| 24 Dec | Claude Code | One reminder for customers who go quiet, then hand-off to the desk, with no messages at night; no-reply samples added to the eval | Unit tests with a manual clock; `npm run eval:conversations`: 300/300 sample outcomes, including all 21 no-reply ones |

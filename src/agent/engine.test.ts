@@ -22,8 +22,8 @@ beforeAll(async () => {
 afterAll(() => database?.close());
 
 let seq = 0;
-async function setup(overrides: Partial<NdrEvent> = {}) {
-  const clock = new ManualClock(); // Tue 22 Dec 2026, 10:00 IST
+async function setup(overrides: Partial<NdrEvent> = {}, start?: number) {
+  const clock = new ManualClock(start); // default: Tue 22 Dec 2026, 10:00 IST
   const n = ++seq;
   const event = fakeNdr(n, overrides);
   const tms = new FakeTms({ clock }).seed([event]);
@@ -52,7 +52,11 @@ async function setup(overrides: Partial<NdrEvent> = {}) {
   const state = async () => (await database.db.select({ state: conversations.state }).from(conversations).where(eq(conversations.id, conversationId)))[0]!.state;
   const write = async (action: string) =>
     (await database.db.select().from(tmsWrites).where(and(eq(tmsWrites.conversationId, conversationId), eq(tmsWrites.action, action as never))))[0]!;
-  return { tms, engine, started, say, awb: event.awb, timeline, client, clock, lastBot, state, write };
+  const templates = async () =>
+    (await database.db.select({ meta: messages.meta }).from(messages).where(and(eq(messages.conversationId, conversationId), eq(messages.author, "bot"))).orderBy(messages.id)).map(
+      (m) => (m.meta as { template: string }).template,
+    );
+  return { tms, engine, started, say, awb: event.awb, timeline, client, clock, lastBot, state, write, templates };
 }
 
 describe("conversation engine", () => {
@@ -198,6 +202,66 @@ describe("retrying writes the TMS didn't answer", () => {
     expect(tms.shipment(awb)!.next_attempt).toEqual({ date: "2026-12-23", slot: "evening" });
     expect(await state()).toBe("OPTED_OUT");
     expect(await lastBot()).toEqual(before);
+  });
+});
+
+describe("customers who go quiet", () => {
+  const MIN = 60_000;
+
+  it("get one reminder after 30 minutes, then the desk takes over", async () => {
+    const { engine, clock, templates, lastBot, state, timeline } = await setup();
+    clock.advance(29 * MIN);
+    await engine.runDueWork();
+    expect(await templates()).toEqual(["opening"]);
+
+    clock.advance(1 * MIN);
+    await engine.runDueWork();
+    expect((await lastBot()).text).toBe("Hi again, just checking about your Plum order. Please reply here when you can.");
+
+    clock.advance(120 * MIN);
+    await engine.runDueWork();
+    clock.advance(24 * 60 * MIN);
+    await engine.runDueWork();
+    expect(await templates()).toEqual(["opening", "reminder", "handoff"]);
+    expect(await state()).toBe("HANDED_TO_OPS");
+    expect(await timeline()).toEqual(expect.arrayContaining(["REMINDER_SENT", "HANDED_TO_OPS"]));
+  });
+
+  it("go to the desk on the next silence once the reminder has been used", async () => {
+    const { engine, clock, say, templates } = await setup();
+    clock.advance(30 * MIN);
+    await engine.runDueWork();
+    await say("tomorrow"); // asks for the slot
+    clock.advance(60 * MIN);
+    await engine.runDueWork();
+    expect(await templates()).toEqual(["opening", "reminder", "ask_slot"]);
+    clock.advance(60 * MIN);
+    await engine.runDueWork();
+    expect(await templates()).toEqual(["opening", "reminder", "ask_slot", "handoff"]);
+  });
+
+  it("aren't messaged between 9 PM and 9 AM", async () => {
+    const { engine, clock, templates } = await setup({}, Date.UTC(2026, 11, 22, 15, 0)); // 8:30 PM IST
+    clock.advance(31 * MIN);
+    await engine.runDueWork();
+    expect(await templates()).toEqual(["opening"]);
+    clock.advance(12 * 60 * MIN); // 9:01 AM next day
+    await engine.runDueWork();
+    expect(await templates()).toEqual(["opening", "reminder"]);
+  });
+
+  it("hear nothing more once sorted or opted out", async () => {
+    const booked = await setup();
+    await booked.say("tomorrow morning");
+    await booked.say("yes");
+    const stopped = await setup();
+    await stopped.say("STOP");
+    for (const c of [booked, stopped]) {
+      c.clock.advance(5 * 60 * MIN);
+      await c.engine.runDueWork();
+    }
+    expect((await booked.templates()).at(-1)).toBe("done_reattempt");
+    expect((await stopped.templates()).at(-1)).toBe("opted_out");
   });
 });
 

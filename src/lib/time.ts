@@ -17,3 +17,13 @@ export function dayOfWeek(isoDate: string): number {
 export function daysBetween(fromDate: string, toDate: string): number {
   return Math.round((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / DAY_MS);
 }
+
+/** No reminders or hand-off notes between 9 PM and 9 AM IST: anything due then waits for 9 AM. */
+export function nextSendableTime(at: number): number {
+  const istMs = at + IST_OFFSET_MS;
+  const hour = new Date(istMs).getUTCHours();
+  if (hour >= 9 && hour < 21) return at;
+  const dayStart = istMs - (istMs % DAY_MS);
+  const nineAm = dayStart + 9 * 60 * 60 * 1000 + (hour >= 21 ? DAY_MS : 0);
+  return nineAm - IST_OFFSET_MS;
+}
