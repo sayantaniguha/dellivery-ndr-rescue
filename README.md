@@ -2,7 +2,7 @@
 
 When a cash-on-delivery order fails, this agent messages the customer on a WhatsApp-style chat in their language. It fixes what it can (a new slot, a corrected address, switching to prepaid) and writes the result back to Dellivery's TMS. The NDR desk can watch every conversation and take over.
 
-Live: https://dellivery-ndr-rescue-8flb.onrender.com (Render free tier, so the first request after a quiet spell can take up to a minute).
+Live: https://dellivery-ndr-rescue-8flb.onrender.com
 
 Design notes: [ARCHITECTURE.md](ARCHITECTURE.md). Discovery: [docs/discovery.md](docs/discovery.md).
 
