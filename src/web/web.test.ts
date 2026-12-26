@@ -153,5 +153,9 @@ describe("ops console", () => {
     const m = (await json("GET", "/api/ops/metrics", undefined, await login())).body;
     expect(m.rescued).toBeGreaterThanOrEqual(1);
     expect(m.contacted).toBeGreaterThanOrEqual(m.rescued);
+    // The opening message is a paid WhatsApp template; the confirmation replies are free.
+    expect(m.cost.whatsapp.templates).toBeGreaterThanOrEqual(1);
+    expect(m.cost.perRescueInr).toBeCloseTo(m.cost.totalInr / m.rescued, 6);
+    expect(m.cost.perRescueInr).toBeLessThan(m.cost.targetInr);
   });
 });

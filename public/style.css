@@ -94,6 +94,7 @@ code { background: #eef1f3; padding: 1px 5px; border-radius: 4px; font-size: 13p
 .metric { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
 .metric .v { font-size: 22px; font-weight: 700; }
 .metric .k { font-size: 12px; color: var(--muted); }
+.cost { margin: 8px 20px 0; font-size: 12px; color: var(--muted); }
 .ops-body { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 14px; padding: 14px 20px 20px; height: calc(100dvh - 160px); min-height: 480px; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; min-height: 0; }
 .filters { padding: 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }

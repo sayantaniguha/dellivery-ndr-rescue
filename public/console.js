@@ -97,7 +97,6 @@ $("logout").addEventListener("click", async () => {
 // ---------- metrics ----------
 async function loadMetrics() {
   const m = await api("/api/ops/metrics");
-  const perRescue = m.rescued ? m.llm.inr / m.rescued : null;
   const cards = [
     ["Contacted", m.contacted],
     ["Replied", m.replied],
@@ -105,8 +104,13 @@ async function loadMetrics() {
     ["Rescued", `${m.rescued} (${m.rescuedPct}%)`],
     ["Needs desk", m.needsDesk],
     ["Median time to resolve", m.medianMinutesToResolve === null ? "–" : m.medianMinutesToResolve < 1 ? "under 1 min" : `${m.medianMinutesToResolve} min`],
-    ["LLM ₹ per rescue", perRescue === null ? "–" : `₹${perRescue.toFixed(3)}`],
+    ["₹ per rescued shipment", m.cost.perRescueInr === null ? "–" : `₹${m.cost.perRescueInr.toFixed(2)}`],
   ];
+  const c = m.cost;
+  $("cost").textContent =
+    `Cost so far ₹${c.totalInr.toFixed(2)}, target ₹${c.targetInr} per rescue: ` +
+    `WhatsApp templates ₹${c.whatsapp.inr.toFixed(2)} (${c.whatsapp.templates} sent), ` +
+    `Gemini ₹${c.llm.inr.toFixed(3)} (${c.llm.calls} calls). Replies inside the chat are free; hosting is on free tiers.`;
   $("metrics").replaceChildren(
     ...cards.map(([k, v]) => {
       const card = el("div", "metric");

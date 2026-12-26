@@ -12,6 +12,7 @@ import { afterWrite, type ConversationSnapshot, decide, type Draft, windowLabels
 import type { LlmExtractor } from "./nlu/gemini.js";
 import type { Language } from "./nlu/types.js";
 import { understand } from "./nlu/understand.js";
+import { llmCostInr } from "../costs.js";
 import { render, type Reply } from "./templates.js";
 import type { NdrRow } from "../ndr/ingest.js";
 
@@ -341,7 +342,17 @@ export class ConversationEngine {
         onLlmCall: (c) =>
           db
             .insert(llmCalls)
-            .values({ conversationId, model: c.model, purpose: "extract", inputTokens: c.inputTokens, outputTokens: c.outputTokens, latencyMs: c.latencyMs, ok: c.ok, error: c.error })
+            .values({
+              conversationId,
+              model: c.model,
+              purpose: "extract",
+              inputTokens: c.inputTokens,
+              outputTokens: c.outputTokens,
+              costInr: llmCostInr(c.model, c.inputTokens, c.outputTokens).toFixed(6),
+              latencyMs: c.latencyMs,
+              ok: c.ok,
+              error: c.error,
+            })
             .then(() => {}),
       },
       this.deps.llm,

@@ -10,6 +10,7 @@ import { addDays } from "../src/agent/flow.js";
 import { GeminiExtractor } from "../src/agent/nlu/gemini.js";
 import { loadEnv } from "../src/config/env.js";
 import { openDatabase } from "../src/db/client.js";
+import { costBreakdown } from "../src/costs.js";
 import { conversations, llmCalls, messages, timelineEvents, tmsWrites } from "../src/db/schema.js";
 import { istDate } from "../src/lib/time.js";
 import { ManualClock } from "../src/lib/manualClock.js";
@@ -186,6 +187,15 @@ const [usage] = await db
   .select({ calls: sql<number>`count(*)::int`, failed: sql<number>`count(*) filter (where not ${llmCalls.ok})::int`, input: sql<number>`coalesce(sum(${llmCalls.inputTokens}),0)::int`, output: sql<number>`coalesce(sum(${llmCalls.outputTokens}),0)::int` })
   .from(llmCalls);
 if (useLlm) console.log(`  Gemini calls: ${usage!.calls} (${usage!.failed} failed), tokens in/out: ${usage!.input}/${usage!.output}`);
+const [rescued] = await db
+  .select({ n: sql<number>`count(*)::int` })
+  .from(conversations)
+  .where(and(eq(conversations.state, "RESOLVED"), sql`${conversations.outcome}->>'action' in ('reattempt', 'address', 'payment-mode')`));
+const cost = await costBreakdown(db, rescued!.n);
+console.log(
+  `  cost per rescued shipment: ₹${cost.perRescueInr?.toFixed(2) ?? "–"} (target ₹${cost.targetInr}) over ${rescued!.n} rescues: ` +
+    `WhatsApp templates ₹${cost.whatsapp.inr.toFixed(2)} (${cost.whatsapp.templates}), Gemini ₹${cost.llm.inr.toFixed(3)}`,
+);
 const [pending] = await db.select({ n: sql<number>`count(*)::int` }).from(tmsWrites).where(eq(tmsWrites.status, "pending"));
 if (pending!.n) console.log(`  writes left pending for retry: ${pending!.n}`);
 

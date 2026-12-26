@@ -45,7 +45,7 @@ Ops console at `/console`: user `desk` or `ritu`, password `rescue-demo`. Both a
 | M4 | Write-back and timeline | Done: writes only after the customer confirms, through an outbox; writes the TMS didn't answer are retried in the background; timeline recorded |
 | M5 | Ops console | Done: live list with status, brand and reason filters; chat, timeline and TMS writes per shipment; takeover and hand-back; contacted, replied, resolved, rescued % and median time to resolve |
 | M6 | Safety: PII masking, no promises, STOP | Done: masked before Gemini, fixed reply templates, STOP calls the TMS opt-out and the bot stays silent after |
-| G1 | Eval harness and cost per rescued shipment | In progress: 300/300 sample outcomes, 0 double bookings with TMS errors and outages. Cost per rescued shipment comes next |
+| G1 | Eval harness and cost per rescued shipment | Done: 300/300 sample outcomes, 0 double bookings with TMS errors and outages. ₹0.31 per rescued shipment on the samples (target ₹10), almost all of it WhatsApp templates (opening, reminder, hand-off notice); the rules read every sample reply, so Gemini cost nothing there. The console shows the live figure with its breakdown. Prices are in `src/costs.ts` |
 | G2 | Per-brand config | Not started |
 
 ## AI usage log
@@ -61,3 +61,4 @@ Ops console at `/console`: user `desk` or `ritu`, password `rescue-demo`. Both a
 | 24 Dec | Claude Code | One reminder for customers who go quiet, then hand-off to the desk, with no messages at night; no-reply samples added to the eval | Unit tests with a manual clock; `npm run eval:conversations`: 300/300 sample outcomes, including all 21 no-reply ones |
 | 24 Dec | Claude Code | Render and Supabase deploy setup, and opening a conversation for each new NDR without messaging the ones already in the feed | Unit tests for the backlog rule; on the live app, a new sandbox NDR came in by webhook within seconds |
 | 26 Dec | Claude Code | UI+Integrating my Customer web chat, ops console with takeover, and the Try page that opens a test chat | Unit tests for the chat, login, takeover and hand-back; used all three pages locally against the real sandbox, which showed the bot would talk over the desk if a delayed TMS write landed during a takeover (fixed) |
+| 26 Dec | Claude Code | Cost per rescued shipment: Gemini priced per call from its token counts, WhatsApp templates counted, shown in the console and the eval | Unit test for the pricing; checked the console figure against the eval run by hand |

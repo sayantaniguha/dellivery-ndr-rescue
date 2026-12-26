@@ -70,7 +70,9 @@ const outputSchema = z.object({
 
 const apiResponseSchema = z.object({
   candidates: z.array(z.object({ content: z.object({ parts: z.array(z.object({ text: z.string() })) }) })).min(1),
-  usageMetadata: z.object({ promptTokenCount: z.number().optional(), candidatesTokenCount: z.number().optional() }).optional(),
+  usageMetadata: z
+    .object({ promptTokenCount: z.number().optional(), candidatesTokenCount: z.number().optional(), thoughtsTokenCount: z.number().optional() })
+    .optional(),
 });
 
 export interface GeminiOptions {
@@ -115,7 +117,8 @@ export class GeminiExtractor implements LlmExtractor {
       usage: {
         model: this.opts.model,
         inputTokens: api.usageMetadata?.promptTokenCount ?? 0,
-        outputTokens: api.usageMetadata?.candidatesTokenCount ?? 0,
+        // Thinking tokens are billed at the output rate.
+        outputTokens: (api.usageMetadata?.candidatesTokenCount ?? 0) + (api.usageMetadata?.thoughtsTokenCount ?? 0),
         latencyMs: Date.now() - started,
       },
     };

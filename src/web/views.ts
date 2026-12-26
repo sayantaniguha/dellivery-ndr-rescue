@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { type ConversationState, conversations, llmCalls, messages, ndrs, timelineEvents, tmsWrites } from "../db/schema.js";
+import { costBreakdown } from "../costs.js";
+import { type ConversationState, conversations, messages, ndrs, timelineEvents, tmsWrites } from "../db/schema.js";
 
 /** What the ops console reads. Phone numbers are shown masked: the console login is shared for the demo. */
 
@@ -151,8 +152,6 @@ export async function metrics(db: Db) {
     .sort((a, b) => a - b);
   const medianMs = durations.length ? durations[Math.floor((durations.length - 1) / 2)]! : null;
 
-  const [cost] = await db.select({ inr: sql<string>`coalesce(sum(${llmCalls.costInr}), 0)`, calls: sql<number>`count(*)` }).from(llmCalls);
-  const llmInr = Number(cost?.inr ?? 0);
 
   return {
     contacted,
@@ -164,7 +163,7 @@ export async function metrics(db: Db) {
     needsDesk: rows.filter((r) => r.state === "HANDED_TO_OPS" || r.humanTakeover).length,
     optedOut: rows.filter((r) => r.state === "OPTED_OUT").length,
     medianMinutesToResolve: medianMs === null ? null : Math.round(medianMs / 6_000) / 10,
-    llm: { calls: Number(cost?.calls ?? 0), inr: llmInr },
+    cost: await costBreakdown(db, rescued),
     brands: [...new Set(rows.map((r) => r.brand))].sort(),
     reasons: [...new Set(rows.map((r) => r.reasonCode))].sort(),
   };
