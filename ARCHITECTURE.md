@@ -1,6 +1,6 @@
 # Architecture
 
-Everything runs as one Node.js service (Fastify + TypeScript) on one Postgres database. What's built so far is listed under Feature status in the README.
+Everything runs as one Node.js service (Fastify + TypeScript) on one Postgres database. What's built is listed under Feature status in the README.
 
 ## Diagram
 
@@ -11,24 +11,28 @@ flowchart LR
     Ingest -- poll every minute --> TMS
     Ingest[NDR ingest] --> Engine
 
+    Try[Try page] -- test NDR --> Ingest
     Chat[Customer web chat] <--> Engine
     Eval["/api/eval/*"] <--> Engine
+    Console[Ops console] -- takeover, desk replies --> Engine
 
     Engine[Conversation engine] --> NLU["Rules first,<br/>then Gemini (PII masked)"]
+    Brands[Brand rules] --> Engine
     Engine --> Outbox[TMS write outbox]
     Outbox -- Idempotency-Key --> TMS
 
     Engine --> DB[(Postgres)]
     Outbox --> DB
-    Console[Ops console] <--> DB
+    DB -- list, timeline, metrics --> Console
 ```
 
 1. A new NDR arrives by webhook or polling. The NDRs already in the feed the first time we poll are stored but not messaged.
 2. The engine opens a conversation in the customer's language.
 3. Each customer message is read, first by simple rules (STOP, yes/no, pincodes), then by Gemini for anything else. Gemini returns structured data: intent, day, slot, address parts.
-4. Code checks the result against the business rules and reads it back to the customer.
+4. Code checks the result against the business rules and the brand's rules (tone, what the bot may do, languages), and reads it back to the customer. Anything the brand hasn't allowed goes to the desk.
 5. Only after the customer says yes is a write queued in the outbox and sent to the TMS. If the TMS doesn't answer, the customer is told it's being updated, and a background job re-sends the write 1, 2, 4 and 8 minutes later. It confirms with the customer when the write lands, or hands the chat to the desk if it never does.
 6. If the customer goes quiet, they get one reminder after 30 minutes. Two hours after that, or the next time they go quiet, the chat goes to the desk. Nothing is sent between 9 PM and 9 AM; it waits for the morning.
+7. The desk sees every chat in the console and can take one over. The bot then stays quiet, even when a delayed TMS write lands, until the desk hands it back.
 
 ## Test hooks
 

@@ -24,6 +24,7 @@ Fill in `.env`; every variable is listed in `.env.example`.
 - `APP_SECRET`: any 32+ random characters; encrypts stored TMS keys
 - `PUBLIC_BASE_URL`: the app's public URL; the TMS webhook is registered only when it's set (polling works without it)
 - `EVAL_HOOKS_ENABLED=true` turns on the `/api/eval/*` test endpoints
+- `OPS_USERS`: console logins as `name:password,name2:password2`; left empty, the test logins below work locally and the console stays closed in production
 
 Other commands: `npm test`, `npm run typecheck`, `npm run build` then `npm start`, and `npm run smoke:tms`, which checks the TMS client against the real sandbox.
 
@@ -44,9 +45,12 @@ Ops console at `/console`: user `desk` or `ritu`, password `rescue-demo`. Both a
 | M3 | Conversation agent | Done: each new NDR opens a conversation; re-attempt, address, prepaid, return, STOP, abuse, off-topic and discount requests, in English, Hinglish, Hindi and Tamil. A silent customer gets one reminder, then goes to the desk |
 | M4 | Write-back and timeline | Done: writes only after the customer confirms, through an outbox; writes the TMS didn't answer are retried in the background; timeline recorded |
 | M5 | Ops console | Done: live list with status, brand and reason filters; chat, timeline and TMS writes per shipment; takeover and hand-back; contacted, replied, resolved, rescued % and median time to resolve |
-| M6 | Safety: PII masking, no promises, STOP | Done: masked before Gemini, fixed reply templates, STOP calls the TMS opt-out and the bot stays silent after |
+| M6 | Safety: PII masking, no promises, STOP | Done: names, phones and addresses masked before Gemini, and logs never include message text; fixed reply templates; STOP calls the TMS opt-out and the bot stays silent after |
 | G1 | Eval harness and cost per rescued shipment | Done: 300/300 sample outcomes, 0 double bookings with TMS errors and outages. ₹0.31 per rescued shipment on the samples (target ₹10), almost all of it WhatsApp templates (opening, reminder, hand-off notice); the rules read every sample reply, so Gemini cost nothing there. The console shows the live figure with its breakdown. Prices are in `src/costs.ts` |
 | G2 | Per-brand config | Done: `config/brands.json` sets each brand's tone (greet by first name or not), what the bot may do on its own and the languages it may use. Anything not allowed goes to the desk, a cash-only brand is never offered online payment, and a language the brand hasn't approved falls back to one it has. The three brands set up there are examples, and the Try page can open a chat for each. The eval uses the default rules, since the sample outcomes assume the bot may do everything |
+| Bonus | Pincode serviceability check | Done: a new pincode is checked with the TMS before the address is read back |
+| Bonus | Replies in Hindi or Tamil script | Done: Hindi in Devanagari and Tamil in Tamil script, as well as English and Hinglish |
+| Bonus | Outbound voice call | Not built |
 
 ## AI usage log
 
