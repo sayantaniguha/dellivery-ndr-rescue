@@ -163,6 +163,19 @@ describe("retrying writes the TMS didn't answer", () => {
     expect((await lastBot()).text).toMatch(/^Done. Your delivery is booked for Wed, 23 Dec/);
   });
 
+  it("stays quiet when the write lands while the desk has the chat", async () => {
+    const { tms, engine, say, awb, clock, lastBot, state, started } = await setup();
+    await say("tomorrow afternoon");
+    tms.failNext(...down);
+    await say("yes");
+    await engine.takeOver(started.conversationId, "ritu");
+    clock.advance(60_000);
+    await engine.retryDueWrites();
+    expect(tms.shipment(awb)!.next_attempt).toEqual({ date: "2026-12-23", slot: "afternoon" });
+    expect(await state()).toBe("RESOLVED");
+    expect((await lastBot()).author).toBe("system"); // the takeover note, no bot message after it
+  });
+
   it("confirms a write the TMS applied but never answered, without booking twice", async () => {
     const { tms, engine, say, awb, clock, timeline, write } = await setup();
     await say("I don't want it");

@@ -10,19 +10,29 @@ import { registerWebhookRoute, WebhookProcessor, webhookToken } from "./ndr/webh
 import { accountKey, ensureAccount } from "./tms/accounts.js";
 import { TmsClient } from "./tms/client.js";
 import { LimiterRegistry, TMS_REQUESTS_PER_MINUTE } from "./tms/rateLimiter.js";
+import { OpsAuth, parseOpsUsers } from "./web/auth.js";
+import { registerChatRoutes } from "./web/chatRoutes.js";
+import { registerOpsRoutes } from "./web/opsRoutes.js";
+import { registerPages } from "./web/pages.js";
+import { registerTryRoutes } from "./web/tryRoutes.js";
 
 const env = loadEnv();
 const database = await openDatabase(env.DATABASE_URL);
 const { db } = database;
 
 const app = Fastify({
+  // Render puts a proxy in front; the real client IP (used by the throttles) is in X-Forwarded-For.
+  trustProxy: true,
   logger: {
     level: "info",
     // Never log request bodies or auth headers: they can carry customer PII and API keys.
     redact: ["req.headers.authorization", "req.headers.cookie"],
     serializers: {
-      // The webhook URL carries a secret token; keep it out of the logs.
-      req: (req) => ({ method: req.method, url: req.url.replace(/^\/webhooks\/tms\/[^/?]+/, "/webhooks/tms/:token") }),
+      // The webhook and chat URLs carry secret tokens; keep them out of the logs.
+      req: (req) => ({
+        method: req.method,
+        url: req.url.replace(/^\/webhooks\/tms\/[^/?]+/, "/webhooks/tms/:token").replace(/^(\/api)?\/chat\/[^/?]+/, "$1/chat/:token"),
+      }),
     },
   },
 });
@@ -49,6 +59,13 @@ if (env.EVAL_HOOKS_ENABLED) {
   registerEvalRoutes(app, { db, engine, appSecret: env.APP_SECRET, clientForKey: tmsClientFor });
 }
 
+// Customer chat, ops console and the pages for both.
+const opsUsers = parseOpsUsers(env.OPS_USERS ?? (env.NODE_ENV === "production" ? "" : "desk:rescue-demo,ritu:rescue-demo"));
+const auth = new OpsAuth(opsUsers, env.APP_SECRET, env.NODE_ENV === "production");
+registerPages(app);
+registerChatRoutes(app, { db, engine });
+registerOpsRoutes(app, { db, engine, auth });
+
 // Background work: re-sending writes the TMS didn't answer, reminders, hand-offs for silent chats.
 app.addHook("onReady", async () => engine.startJobs());
 
@@ -68,6 +85,7 @@ if (env.TMS_API_KEY) {
   const token = webhookToken(env.APP_SECRET);
   const webhooks = new WebhookProcessor({ db, client, accountId, token, onNewNdr, logger: log });
   registerWebhookRoute(app, webhooks, token);
+  registerTryRoutes(app, { db, engine, client, accountId, logger: log });
 
   poller = new NdrPoller({ db, client, accountId, onNewNdr, skipBacklog: true, logger: log });
   app.addHook("onReady", async () => {

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NDR desk · Dellivery</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <form class="login card hidden" id="login">
+    <h2>NDR desk login</h2>
+    <div class="field"><label for="user">User</label><input id="user" autocomplete="username" required></div>
+    <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+    <button class="btn" type="submit">Log in</button>
+    <div class="error" id="login-error"></div>
+    <p class="small muted">Test logins: <code>desk</code> or <code>ritu</code>, password <code>rescue-demo</code>.</p>
+  </form>
+
+  <div id="app" class="hidden">
+    <div class="ops-top">
+      <span class="title">NDR desk</span>
+      <a href="/" class="small">Create a test NDR</a>
+      <span class="spacer"></span>
+      <span class="small muted" id="me"></span>
+      <button class="btn secondary" id="logout" type="button">Log out</button>
+    </div>
+
+    <div class="metrics" id="metrics"></div>
+
+    <div class="ops-body">
+      <section class="panel">
+        <div class="filters">
+          <div class="tabs" id="tabs">
+            <button type="button" data-status="" class="on">All</button>
+            <button type="button" data-status="active">In progress</button>
+            <button type="button" data-status="desk">Needs desk</button>
+            <button type="button" data-status="resolved">Resolved</button>
+            <button type="button" data-status="closed">Closed</button>
+          </div>
+          <div class="row">
+            <select id="brand" aria-label="Brand"><option value="">All brands</option></select>
+            <select id="reason" aria-label="Failure reason"><option value="">All reasons</option></select>
+          </div>
+          <input id="search" type="search" placeholder="Search AWB or customer name" aria-label="Search">
+        </div>
+        <div class="list" id="list"></div>
+      </section>
+
+      <section class="panel" id="detail-panel">
+        <div class="empty" id="no-detail">Pick a conversation on the left.</div>
+        <div class="detail hidden" id="detail">
+          <div class="main">
+            <div class="head">
+              <div class="top">
+                <span class="awb" id="d-awb"></span>
+                <span class="badge" id="d-state"></span>
+                <span class="badge info hidden" id="d-takeover"></span>
+                <div class="actions">
+                  <button class="btn secondary" id="takeover" type="button">Take over</button>
+                  <button class="btn secondary hidden" id="handback" type="button">Hand back to bot</button>
+                </div>
+              </div>
+              <div class="facts" id="d-facts"></div>
+              <div class="facts" id="d-outcome"></div>
+            </div>
+            <div class="ops-thread" id="d-thread"></div>
+            <form class="ops-reply" id="reply">
+              <textarea id="reply-text" placeholder="Reply as the desk (this takes over the chat)" maxlength="1000" aria-label="Reply"></textarea>
+              <button class="btn" type="submit">Send</button>
+            </form>
+            <div class="error" id="reply-error"></div>
+          </div>
+          <aside class="side">
+            <h3>Shipment timeline</h3>
+            <ul class="timeline" id="d-timeline"></ul>
+            <h3>TMS writes</h3>
+            <ul class="timeline" id="d-writes"></ul>
+          </aside>
+        </div>
+      </section>
+    </div>
+  </div>
+  <script src="/assets/console.js"></script>
+</body>
+</html>

@@ -54,14 +54,21 @@ export class ConversationEngine {
     this.clock = deps.clock ?? systemClock;
   }
 
-  /** Open the conversation for an NDR, or return the one already open. Sends the opening message. */
-  async start(ndr: NdrRow, channel: "web" | "eval"): Promise<{ conversationId: string; messages: string[]; created: boolean }> {
+  /**
+   * Open the conversation for an NDR, or return the one already open. Sends the opening message.
+   * `language` overrides the opening language (the Try page lets visitors pick one).
+   */
+  async start(
+    ndr: NdrRow,
+    channel: "web" | "eval",
+    opts: { language?: Language } = {},
+  ): Promise<{ conversationId: string; chatToken: string; messages: string[]; created: boolean }> {
     const { db } = this.deps;
     const existing = await this.conversationFor(ndr.id);
-    if (existing) return { conversationId: existing.id, messages: await this.botMessages(existing.id), created: false };
+    if (existing) return { conversationId: existing.id, chatToken: existing.chatToken, messages: await this.botMessages(existing.id), created: false };
 
     const city = ndr.address.city;
-    const lang = openingLanguage(ndr, city);
+    const lang = opts.language ?? openingLanguage(ndr, city);
     const today = istDate(this.clock.now());
     const opening: Reply = {
       key: "opening",
@@ -88,13 +95,52 @@ export class ConversationEngine {
     if (!created) {
       // Opened at the same moment by the poller and an eval call: use theirs.
       const theirs = (await this.conversationFor(ndr.id))!;
-      return { conversationId: theirs.id, messages: await this.botMessages(theirs.id), created: false };
+      return { conversationId: theirs.id, chatToken: theirs.chatToken, messages: await this.botMessages(theirs.id), created: false };
     }
 
     const text = render(opening, lang);
     await db.insert(messages).values({ conversationId: id, author: "bot", text, meta: { template: "opening" } });
     await this.timeline(ndr, id, "CONVERSATION_OPENED", { channel, language: lang });
-    return { conversationId: id, messages: [text], created: true };
+    return { conversationId: id, chatToken: created.chatToken, messages: [text], created: true };
+  }
+
+  /** Someone from the desk takes the chat. The bot stops replying and sends no reminders. */
+  takeOver(conversationId: string, user: string): Promise<void> {
+    return this.withLock(conversationId, async () => {
+      const { conv, ndr } = await this.mustLoad(conversationId);
+      if (conv.humanTakeover) return;
+      await this.deps.db
+        .update(conversations)
+        .set({ humanTakeover: true, takenOverBy: user, reminderDueAt: null, handoffDueAt: null })
+        .where(eq(conversations.id, conversationId));
+      await this.deps.db.insert(messages).values({ conversationId, author: "system", text: `${user} took over the chat`, meta: { opsUser: user } });
+      await this.timeline(ndr, conversationId, "TAKEN_OVER", { by: user });
+    });
+  }
+
+  /** The desk gives the chat back. A chat the bot had handed over starts waiting for the customer again. */
+  handBack(conversationId: string, user: string): Promise<void> {
+    return this.withLock(conversationId, async () => {
+      const { conv, ndr } = await this.mustLoad(conversationId);
+      if (!conv.humanTakeover) return;
+      const state = conv.state === "HANDED_TO_OPS" ? "AWAITING_REPLY" : conv.state;
+      await this.deps.db.update(conversations).set({ humanTakeover: false, takenOverBy: null, state }).where(eq(conversations.id, conversationId));
+      await this.deps.db.insert(messages).values({ conversationId, author: "system", text: `${user} handed the chat back to the bot`, meta: { opsUser: user } });
+      await this.timeline(ndr, conversationId, "HANDED_BACK", { by: user });
+      if (WAITING.includes(state)) await this.waitForReply(conv);
+    });
+  }
+
+  /** A message typed by the desk. Taking over comes first, so the bot can't talk over them. */
+  async opsReply(conversationId: string, user: string, text: string): Promise<void> {
+    const { conv } = await this.mustLoad(conversationId);
+    if (conv.state === "OPTED_OUT") throw new OpsActionRefused("This customer said STOP. No more messages can be sent.");
+    await this.takeOver(conversationId, user);
+    await this.withLock(conversationId, async () => {
+      const { ndr } = await this.mustLoad(conversationId);
+      await this.deps.db.insert(messages).values({ conversationId, author: "ops", text, meta: { opsUser: user } });
+      await this.timeline(ndr, conversationId, "OPS_MESSAGE_SENT", { by: user });
+    });
   }
 
   /**
@@ -264,6 +310,8 @@ export class ConversationEngine {
       after = afterWrite(snapshot, write, result, env, lang);
     }
     await this.save(conv, ndr, after.next, lang, write);
+    // The desk has the chat: the outcome is recorded (they see it in the timeline), but the bot stays quiet.
+    if (conv.humanTakeover) return;
     if (WAITING.includes(after.next.state)) await this.waitForReply(conv); // e.g. the TMS refused the day: we've asked again
     await this.sendBot(conv.id, after.replies, lang);
   }
@@ -450,6 +498,12 @@ export class ConversationEngine {
     return rows.map((r) => r.text);
   }
 
+  private async mustLoad(conversationId: string): Promise<{ conv: ConversationRow; ndr: NdrRow }> {
+    const loaded = await this.load(conversationId);
+    if (!loaded) throw new ConversationNotFound(conversationId);
+    return loaded;
+  }
+
   private async load(conversationId: string): Promise<{ conv: ConversationRow; ndr: NdrRow } | undefined> {
     const [row] = await this.deps.db
       .select({ conv: conversations, ndr: ndrs })
@@ -465,6 +519,8 @@ export class ConversationNotFound extends Error {
     super(`No conversation ${id}`);
   }
 }
+
+export class OpsActionRefused extends Error {}
 
 function toSnapshot(conv: ConversationRow, ndr: NdrRow): ConversationSnapshot {
   const stored = (conv.draft ?? {}) as { draft?: Draft; asked?: "want_it" };

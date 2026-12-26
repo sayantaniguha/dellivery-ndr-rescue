@@ -54,6 +54,8 @@ interface RequestOptions<T> {
   priority: Priority;
   body?: unknown;
   idempotencyKey?: string;
+  /** Overrides the client's retry count for this request. */
+  maxRetries?: number;
 }
 
 export interface ReattemptPayload {
@@ -177,13 +179,14 @@ export class TmsClient {
     return this.request({ method: "POST", path: "/v1/webhooks", schema: z.unknown(), priority: "read", body: { url } });
   }
 
-  async createSandboxNdr(body: { reason_code: string; language?: string; customer_name?: string }): Promise<NdrEvent> {
+  async createSandboxNdr(body: { reason_code: string; language?: string; customer_name?: string }, opts: { maxRetries?: number } = {}): Promise<NdrEvent> {
     const { data } = await this.request({
       method: "POST",
       path: "/v1/sandbox/ndr",
       schema: ndrEventSchema,
       priority: "read",
       body,
+      maxRetries: opts.maxRetries,
     });
     return data;
   }
@@ -192,7 +195,7 @@ export class TmsClient {
 
   private async request<T>(req: RequestOptions<T>): Promise<TmsResponse<T>> {
     const limiter = this.opts.limiter;
-    const maxAttempts = this.maxRetries + 1;
+    const maxAttempts = (req.maxRetries ?? this.maxRetries) + 1;
     let lastError: Error | undefined;
 
     const route = routeForLogs(req.path);

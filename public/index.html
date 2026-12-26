@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dellivery NDR Rescue</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <main class="try">
+    <h1>Dellivery NDR Rescue</h1>
+    <p class="lead">When a cash-on-delivery order fails, this agent chats with the customer in their language, fixes what it can, and writes the result back to Dellivery's TMS.</p>
+
+    <section class="card">
+      <h2>Try it as the customer</h2>
+      <form id="try-form">
+        <div class="field">
+          <label for="reason">Why the delivery failed</label>
+          <select id="reason" name="reason_code">
+            <option value="CUSTOMER_NOT_REACHABLE">Customer wasn't reachable</option>
+            <option value="FUTURE_DELIVERY_REQUESTED">Customer asked for a later day</option>
+            <option value="ADDRESS_ISSUE">Problem with the address</option>
+            <option value="COD_NOT_READY">Cash wasn't ready</option>
+            <option value="CUSTOMER_REFUSED">Customer refused the parcel</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="language">Customer's language</label>
+          <select id="language" name="language">
+            <option value="en">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+          </select>
+        </div>
+        <div class="actions">
+          <button class="btn" type="submit" id="try-btn">Create a test NDR and open the chat</button>
+          <span class="error" id="try-error"></span>
+        </div>
+      </form>
+      <div class="result hidden" id="result">
+        <p>Test NDR <strong id="result-awb"></strong> is ready, and the agent has sent its first message.</p>
+        <div class="links">
+          <a class="btn" id="chat-link" target="_blank" rel="noopener">Open the customer chat</a>
+          <a class="btn secondary" id="console-link" target="_blank" rel="noopener">Watch it in the ops console</a>
+        </div>
+        <p class="small muted">Keep both tabs side by side. Anything you agree in the chat is written to the TMS sandbox.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Ops console</h2>
+      <p><a href="/console">/console</a>. Log in as <code>desk</code> or <code>ritu</code>, password <code>rescue-demo</code>.</p>
+      <ol class="steps">
+        <li>See every conversation live, filtered by status, brand or failure reason.</li>
+        <li>Open one to read the chat, the shipment's timeline and every TMS write.</li>
+        <li>Take over to reply yourself. The bot goes quiet until you hand it back.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>Things to try in the chat</h2>
+      <ul class="steps">
+        <li>"kal shaam ko bhej do" or "deliver on Monday morning", then confirm with "yes"</li>
+        <li>"my address is wrong, it's 14 MG Road, near the temple, 560001"</li>
+        <li>"can I pay online?", "I didn't order this", "give me a discount"</li>
+        <li>"STOP" opts you out, and the bot sends nothing after that</li>
+      </ul>
+    </section>
+  </main>
+  <script src="/assets/try.js"></script>
+</body>
+</html>

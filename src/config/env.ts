@@ -28,6 +28,8 @@ const envSchema = z
     GEMINI_API_KEY: optionalString,
     LLM_MODEL: optionalString,
     EVAL_HOOKS_ENABLED: bool,
+    // Ops console logins, "name:password,name2:password2". Unset: the README test logins locally, console closed in production.
+    OPS_USERS: optionalString,
   })
   .superRefine((env, ctx) => {
     // In production, fail fast on anything the live deployment cannot work without.

@@ -2,7 +2,7 @@
 
 When a cash-on-delivery order fails, this agent messages the customer on a WhatsApp-style chat in their language. It fixes what it can (a new slot, a corrected address, switching to prepaid) and writes the result back to Dellivery's TMS. The NDR desk can watch every conversation and take over.
 
-Live: https://dellivery-ndr-rescue-8flb.onrender.com
+Live: https://dellivery-ndr-rescue-8flb.onrender.com. Pick a failure reason and a language, then chat as the customer in one tab and watch the ops console in another.
 
 Design notes: [ARCHITECTURE.md](ARCHITECTURE.md). Discovery: [docs/discovery.md](docs/discovery.md).
 
@@ -33,7 +33,7 @@ Evals: `npm run eval:nlu` scores how replies are read. `npm run eval:conversatio
 
 ## Test logins
 
-None yet. Ops console logins will be added here once the console is built.
+Ops console at `/console`: user `desk` or `ritu`, password `rescue-demo`. Both are test accounts; set your own with `OPS_USERS`.
 
 ## Feature status
 
@@ -43,7 +43,7 @@ None yet. Ops console logins will be added here once the console is built.
 | M2 | TMS integration: retries, rate limiting, pagination, idempotent writes | Done: client, polling and webhook, tested from the live link |
 | M3 | Conversation agent | Done: each new NDR opens a conversation; re-attempt, address, prepaid, return, STOP, abuse, off-topic and discount requests, in English, Hinglish, Hindi and Tamil. A silent customer gets one reminder, then goes to the desk |
 | M4 | Write-back and timeline | Done: writes only after the customer confirms, through an outbox; writes the TMS didn't answer are retried in the background; timeline recorded |
-| M5 | Ops console | Not started |
+| M5 | Ops console | Done: live list with status, brand and reason filters; chat, timeline and TMS writes per shipment; takeover and hand-back; contacted, replied, resolved, rescued % and median time to resolve |
 | M6 | Safety: PII masking, no promises, STOP | Done: masked before Gemini, fixed reply templates, STOP calls the TMS opt-out and the bot stays silent after |
 | G1 | Eval harness and cost per rescued shipment | In progress: 300/300 sample outcomes, 0 double bookings with TMS errors and outages. Cost per rescued shipment comes next |
 | G2 | Per-brand config | Not started |
@@ -60,3 +60,4 @@ None yet. Ops console logins will be added here once the console is built.
 | 24 Dec | Claude Code | Background retry of TMS writes that got no answer, with tests, and TMS outages added to the chaos eval | Unit tests against the fake TMS; `npm run eval:conversations -- --chaos`: TMS down through 22 writes, all 22 finished by the retry job, no shipment written twice |
 | 24 Dec | Claude Code | One reminder for customers who go quiet, then hand-off to the desk, with no messages at night; no-reply samples added to the eval | Unit tests with a manual clock; `npm run eval:conversations`: 300/300 sample outcomes, including all 21 no-reply ones |
 | 24 Dec | Claude Code | Render and Supabase deploy setup, and opening a conversation for each new NDR without messaging the ones already in the feed | Unit tests for the backlog rule; on the live app, a new sandbox NDR came in by webhook within seconds |
+| 26 Dec | Claude Code | UI+Integrating my Customer web chat, ops console with takeover, and the Try page that opens a test chat | Unit tests for the chat, login, takeover and hand-back; used all three pages locally against the real sandbox, which showed the bot would talk over the desk if a delayed TMS write landed during a takeover (fixed) |
