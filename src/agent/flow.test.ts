@@ -62,6 +62,26 @@ describe("decide", () => {
       "en",
     );
     expect(d.replies[0]!.key).toBe("unserviceable_pincode");
+
+    // "Yes, that's right": they're sure, so the desk takes it.
+    expect(decide(d.next, u("confirm_yes"), { today: TUE }, "en").next.state).toBe("HANDED_TO_OPS");
+
+    // The same pincode again goes to the desk too; a different one that we serve carries on.
+    const again = { today: TUE, pincodeCheck: { pincode: "999999", valid: true, serviceable: false } };
+    expect(decide(d.next, u("update_address", { address: { pincode: "999999" } }), again, "en").next.state).toBe("HANDED_TO_OPS");
+    const fixed = decide(d.next, u("update_address", { address: { pincode: "560034" } }), { today: TUE, pincodeCheck: { pincode: "560034", valid: true, serviceable: true } }, "en");
+    expect(fixed.replies[0]).toMatchObject({ key: "confirm_address", pincode: "560034" });
+    expect(decide(fixed.next, u("confirm_yes"), { today: TUE }, "en").write?.action).toBe("address");
+  });
+
+  it("hands an address to the desk when replies stop adding anything", () => {
+    const a = decide(conv({ reasonCode: "ADDRESS_ISSUE" }), u("update_address", { address: { line1: "12 Gandhi St", pincode: "600040" } }), { today: TUE }, "en");
+    expect(a.replies[0]).toMatchObject({ key: "ask_address", missing: ["landmark"] });
+    const b = decide(a.next, u("confirm_yes"), { today: TUE }, "en");
+    expect(b.replies[0]).toMatchObject({ key: "ask_address", missing: ["landmark"] });
+    const c = decide(b.next, u("confirm_yes"), { today: TUE }, "en");
+    expect(c.replies[0]!.key).toBe("ask_address");
+    expect(decide(c.next, u("confirm_yes"), { today: TUE }, "en").next.state).toBe("HANDED_TO_OPS");
   });
 
   it("opts out on STOP from any state and stays silent afterwards", () => {

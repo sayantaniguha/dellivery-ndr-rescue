@@ -92,7 +92,8 @@ for (const s of samples) {
 }
 
 // Our own reworded messages: the samples come from a few templates, the graders' tests won't.
-// reworded.jsonl was used to tune the rules; holdout.jsonl was written after and never tuned on.
+// reworded.jsonl was used to tune the rules. holdout.jsonl was written later to test Gemini; on 26 Dec its
+// rules-only misses (STOP!!, discounts, refusals) were fixed too, so it is no longer held out for the rules.
 interface Reworded { text: string; intent: Intent; day_offset?: number; slot?: string; pincode?: string; lang?: string }
 for (const set of ["reworded", "holdout"]) {
 const rows: Reworded[] = readFileSync(`data/eval/${set}.jsonl`, "utf8")

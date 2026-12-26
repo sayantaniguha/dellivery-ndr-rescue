@@ -21,6 +21,8 @@ export interface Draft {
   dayOffset?: number;
   slot?: Slot;
   address?: AddressParts;
+  /** A valid pincode we told them we don't deliver to. */
+  rejectedPincode?: string;
 }
 
 export interface ConversationSnapshot {
@@ -142,7 +144,14 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
 
     case "confirm_yes":
       // A yes with nothing to confirm: they want the parcel, or they're answering the opening.
-      if (conv.reasonCode === "ADDRESS_ISSUE") return allowed("address") ? say(askAddress(next.draft.address ?? {})) : handOff(next);
+      if (conv.reasonCode === "ADDRESS_ISSUE") {
+        if (!allowed("address")) return handOff(next);
+        // "Yes, it's right" after we said we don't deliver there: a person has to sort it out.
+        if (next.draft.rejectedPincode) return handOff(next);
+        const ask = askAddress(next.draft.address ?? {});
+        // A yes mid-way adds nothing: count it, so we don't ask for the same thing forever.
+        return next.draft.address ? askAgain(next, ask) : say(ask);
+      }
       if (conv.reasonCode === "COD_NOT_READY" && allowed("payment-mode")) return unclear(next); // "yes" to which option?
       return reschedule(next, u, env, lang);
 
@@ -222,9 +231,13 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
       }
       if (e.pincodeCheck && e.pincodeCheck.pincode === given.pincode && !e.pincodeCheck.serviceable) {
         n.draft.address = merged;
+        // Sent the same one again: they're sure of it, so a person takes over.
+        if (n.draft.rejectedPincode === given.pincode) return handOff(n);
+        n.draft.rejectedPincode = given.pincode;
         return say({ key: "unserviceable_pincode", pincode: given.pincode });
       }
       merged.pincode = given.pincode;
+      n.draft.rejectedPincode = undefined;
     }
     n.draft.address = merged;
 
@@ -242,10 +255,14 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
   }
 
   function unclear(n: ConversationSnapshot): Decision {
+    return askAgain(n, { key: "unclear", options: offer });
+  }
+
+  function askAgain(n: ConversationSnapshot, reply: Reply): Decision {
     n.unclearCount = conv.unclearCount + 1;
     // Ask again at most twice, then a person takes over.
     if (n.unclearCount > 2) return handOff(n);
-    return say({ key: "unclear", options: offer });
+    return say(reply);
   }
 }
 

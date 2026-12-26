@@ -14,6 +14,17 @@ describe("rules: the traps in the sample data", () => {
     expect(rules("You people are useless idiots, stop wasting my time").intent).toBe("abuse");
   });
 
+  it("catches opt-outs, discounts and refusals without the LLM, in case it's down", () => {
+    expect(rules("STOP!!").intent).toBe("stop");
+    expect(rules("please stop contacting me").intent).toBe("stop");
+    expect(rules("kuch kam kar do price mein").intent).toBe("ask_discount");
+    expect(rules("डिस्काउंट मिलेगा?").intent).toBe("ask_discount");
+    expect(rules("give me 100 rupees off").intent).toBe("ask_discount");
+    expect(rules("not needed anymore, return to sender").intent).toBe("refuse");
+    expect(rules("முட்டாள்தனமான சேவை").intent).toBe("abuse");
+    expect(rules("I don't need COD, send the payment link").intent).toBe("pay_online");
+  });
+
   it("reads 'don't want it, send it back' as a refusal, not an opt-out", () => {
     expect(rules("இனி வேண்டாம், திருப்பி அனுப்புங்கள்.").intent).toBe("refuse");
     expect(rules("parcel mat bhejo").intent).not.toBe("stop");
@@ -135,7 +146,7 @@ describe("understand", () => {
 
   it("sends only masked text to the LLM", async () => {
     const llm = new FakeLlm({ intent: "refuse" });
-    await understand("Priya here, ring 9876543210, I don't remember ordering this", base, llm);
+    await understand("Priya here, ring 9876543210, no idea who bought this thing", base, llm);
     expect(llm.seen[0]).not.toMatch(/Priya|9876543210/);
   });
 
