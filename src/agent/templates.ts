@@ -1,5 +1,6 @@
 import { dayOfWeek } from "../lib/time.js";
 import type { Slot } from "../tms/types.js";
+import type { BotAction, BrandRules } from "./brands.js";
 import type { Language } from "./nlu/types.js";
 
 // Every message the bot sends comes from here. Nothing is generated, so the bot can't promise
@@ -7,9 +8,10 @@ import type { Language } from "./nlu/types.js";
 // scripts (a bonus item); Hinglish is Hindi in Latin letters, the way north Indian customers write.
 
 export type MissingAddressPart = "house" | "landmark" | "pincode";
+type Tone = BrandRules["tone"];
 
 export type Reply =
-  | { key: "opening"; reason: string; brand: string; amount: number; firstDay: string; lastDay: string }
+  | { key: "opening"; reason: string; brand: string; amount: number; firstDay: string; lastDay: string; name: string; tone: Tone; offerPrepaid: boolean }
   | { key: "ask_day"; firstDay: string; lastDay: string }
   | { key: "ask_slot" }
   | { key: "bad_day"; firstDay: string; lastDay: string }
@@ -24,14 +26,15 @@ export type Reply =
   | { key: "done_prepaid"; link: string }
   | { key: "confirm_rto"; brand: string }
   | { key: "done_rto"; brand: string }
-  | { key: "not_changed" }
+  | { key: "not_changed"; options: BotAction[] }
   | { key: "no_discount" }
   | { key: "redirect"; brand: string }
   | { key: "close_abuse" }
   | { key: "opted_out" }
-  | { key: "unclear" }
+  | { key: "unclear"; options: BotAction[] }
+  | { key: "cash_only"; firstDay: string; lastDay: string }
   | { key: "handoff" }
-  | { key: "reminder"; brand: string }
+  | { key: "reminder"; brand: string; name: string; tone: Tone }
   | { key: "write_pending" }
   | { key: "already_done" };
 
@@ -67,6 +70,45 @@ const desk: Record<Language, string> = {
   ta: "Dellivery வாடிக்கையாளர் சேவை",
 };
 
+/** "Hi Rahul," for a friendly brand, "Hello," for a formal one. */
+function hello(r: { name: string; tone: Tone }, lang: Language): string {
+  const first = r.name.trim().split(/\s+/)[0] ?? "";
+  const named = r.tone === "friendly" && first.length > 1;
+  switch (lang) {
+    case "en":
+      return named ? `Hi ${first},` : "Hello,";
+    case "hinglish":
+      return named ? `Namaste ${first} ji,` : "Namaste,";
+    case "hi":
+      return named ? `नमस्ते ${first} जी,` : "नमस्ते,";
+    case "ta":
+      return named ? `வணக்கம் ${first},` : "வணக்கம்,";
+  }
+}
+
+/** What the customer can ask for, limited to what the brand lets the bot do. */
+const optionNames: Record<"unclear" | "not_changed", Record<Language, Record<BotAction, string>>> = {
+  unclear: {
+    en: { reattempt: "a day and time for delivery", address: "a new address", "payment-mode": '"pay online"', rto: '"return"' },
+    hinglish: { reattempt: "delivery ka din aur time", address: "naya address", "payment-mode": '"online pay"', rto: '"wapas"' },
+    hi: { reattempt: "डिलीवरी का दिन और समय", address: "नया पता", "payment-mode": '"ऑनलाइन भुगतान"', rto: '"वापस"' },
+    ta: { reattempt: "டெலிவரி நாள் மற்றும் நேரம்", address: "புதிய முகவரி", "payment-mode": '"ஆன்லைன் பேமென்ட்"', rto: '"திருப்பி அனுப்பு"' },
+  },
+  not_changed: {
+    en: { reattempt: "a new delivery day", address: "a new address", "payment-mode": "paying online", rto: "returning the parcel" },
+    hinglish: { reattempt: "delivery ka naya din", address: "naya address", "payment-mode": "online payment", rto: "parcel wapas" },
+    hi: { reattempt: "डिलीवरी का नया दिन", address: "नया पता", "payment-mode": "ऑनलाइन भुगतान", rto: "पार्सल वापस" },
+    ta: { reattempt: "புதிய டெலிவரி நாள்", address: "புதிய முகவரி", "payment-mode": "ஆன்லைன் பேமென்ட்", rto: "பார்சலைத் திருப்பி அனுப்புவது" },
+  },
+};
+const or: Record<Language, string> = { en: "or", hinglish: "ya", hi: "या", ta: "அல்லது" };
+function options(kind: "unclear" | "not_changed", actions: BotAction[], lang: Language): string {
+  const items = actions.map((a) => optionNames[kind][lang][a]);
+  if (items.length <= 1) return items.join("");
+  const comma = lang === "en" && items.length > 2 ? "," : "";
+  return `${items.slice(0, -1).join(", ")}${comma} ${or[lang]} ${items.at(-1)}`;
+}
+
 /** "Thu, 24 Dec" / "गुरुवार, 24 दिसंबर" / "வியாழன், 24 டிசம்பர்" */
 export function formatDate(isoDate: string, lang: Language): string {
   const [, m, d] = isoDate.split("-").map(Number) as [number, number, number];
@@ -79,19 +121,20 @@ const list = (items: string[], lang: Language) =>
 type Texts = { [K in Reply["key"]]: (r: Extract<Reply, { key: K }>, l: Language) => string };
 
 const en: Texts = {
-  opening: (r) => {
+  opening: (r, l) => {
     const window = `any day from ${r.firstDay} to ${r.lastDay} (not Sunday), morning, afternoon or evening`;
     switch (r.reason) {
       case "ADDRESS_ISSUE":
-        return `Hi, this is Dellivery about your ${r.brand} order. Our delivery partner couldn't find your address. Please send your full address with the house number, a nearby landmark and the pincode.`;
+        return `${hello(r, l)} this is Dellivery about your ${r.brand} order. Our delivery partner couldn't find your address. Please send your full address with the house number, a nearby landmark and the pincode.`;
       case "FUTURE_DELIVERY_REQUESTED":
-        return `Hi, this is Dellivery about your ${r.brand} order. You asked us to deliver on another day. When suits you? We can come ${window}.`;
+        return `${hello(r, l)} this is Dellivery about your ${r.brand} order. You asked us to deliver on another day. When suits you? We can come ${window}.`;
       case "CUSTOMER_REFUSED":
-        return `Hi, this is Dellivery about your ${r.brand} order, which wasn't accepted today. Would you still like it? If yes, we can deliver it again. If not, we'll return it.`;
+        return `${hello(r, l)} this is Dellivery about your ${r.brand} order, which wasn't accepted today. Would you still like it? If yes, we can deliver it again. If not, we'll return it.`;
       case "COD_NOT_READY":
-        return `Hi, this is Dellivery about your ${r.brand} order of ₹${r.amount}. The cash wasn't ready today. We can come again on another day, or you can pay online and we'll send you a payment link. Which would you like?`;
+        if (!r.offerPrepaid) return `${hello(r, l)} this is Dellivery about your ${r.brand} order of ₹${r.amount}. The cash wasn't ready today. When should we come again? We can come ${window}.`;
+        return `${hello(r, l)} this is Dellivery about your ${r.brand} order of ₹${r.amount}. The cash wasn't ready today. We can come again on another day, or you can pay online and we'll send you a payment link. Which would you like?`;
       default:
-        return `Hi, this is Dellivery about your ${r.brand} order. Our delivery partner couldn't reach you today. When should we try again? We can come ${window}.`;
+        return `${hello(r, l)} this is Dellivery about your ${r.brand} order. Our delivery partner couldn't reach you today. When should we try again? We can come ${window}.`;
     }
   },
   ask_day: (r) => `Which day suits you? Any day from ${r.firstDay} to ${r.lastDay}, except Sunday.`,
@@ -108,32 +151,34 @@ const en: Texts = {
   done_prepaid: (r) => `Done. Here is your payment link: ${r.link}`,
   confirm_rto: (r) => `Understood. Shall we cancel this delivery and return the parcel to ${r.brand}?`,
   done_rto: (r) => `Done. We'll return the parcel to ${r.brand}. Thank you for letting us know.`,
-  not_changed: () => "Okay, I haven't changed anything. Tell me what you'd like: a new delivery day, a new address, paying online, or returning the parcel.",
+  not_changed: (r, l) => `Okay, I haven't changed anything. Tell me what you'd like: ${options("not_changed", r.options, l)}.`,
   no_discount: () => "Sorry, we can't offer discounts or refunds. We can deliver the parcel again on a day that suits you, or return it if you don't want it.",
   redirect: (r) => `I can only help with your ${r.brand} delivery. Would you like us to deliver it again?`,
   close_abuse: (_r, l) => `Sorry for the trouble. I'll stop here. If you need help, please contact ${desk[l]}.`,
   opted_out: () => "Okay. You won't get any more messages from us about this order.",
-  unclear: () => "Sorry, I didn't get that. You can reply with a day and time for delivery, a new address, \"pay online\", or \"return\".",
+  unclear: (r, l) => `Sorry, I didn't get that. You can reply with ${options("unclear", r.options, l)}.`,
+  cash_only: (r) => `Sorry, this order can only be paid in cash on delivery. Which day should we come again? Any day from ${r.firstDay} to ${r.lastDay}, except Sunday.`,
   handoff: () => "I'll ask a colleague from our team to help you. They'll reply here.",
-  reminder: (r) => `Hi again, just checking about your ${r.brand} order. Please reply here when you can.`,
+  reminder: (r, l) => `${hello(r, l)} just checking about your ${r.brand} order. Please reply here when you can.`,
   write_pending: () => "Thanks. I'm updating this now and will confirm here shortly.",
   already_done: (_r, l) => `This order is already sorted. For anything else, please contact ${desk[l]}.`,
 };
 
 const hinglish: Texts = {
-  opening: (r) => {
+  opening: (r, l) => {
     const window = `${r.firstDay} se ${r.lastDay} tak kisi bhi din (Sunday nahi), subah, dopahar ya shaam`;
     switch (r.reason) {
       case "ADDRESS_ISSUE":
-        return `Namaste, Dellivery se aapke ${r.brand} order ke baare mein. Hamare delivery partner ko aapka address nahi mila. Please apna poora address bhejiye: ghar ka number, paas ka landmark aur pincode.`;
+        return `${hello(r, l)} Dellivery se aapke ${r.brand} order ke baare mein. Hamare delivery partner ko aapka address nahi mila. Please apna poora address bhejiye: ghar ka number, paas ka landmark aur pincode.`;
       case "FUTURE_DELIVERY_REQUESTED":
-        return `Namaste, Dellivery se aapke ${r.brand} order ke baare mein. Aapne kisi aur din delivery ke liye kaha tha. Kab aayein? Hum ${window} aa sakte hain.`;
+        return `${hello(r, l)} Dellivery se aapke ${r.brand} order ke baare mein. Aapne kisi aur din delivery ke liye kaha tha. Kab aayein? Hum ${window} aa sakte hain.`;
       case "CUSTOMER_REFUSED":
-        return `Namaste, Dellivery se aapke ${r.brand} order ke baare mein, jo aaj liya nahi gaya. Kya aapko yeh order chahiye? Haan to hum dobara deliver kar denge, nahi to wapas bhej denge.`;
+        return `${hello(r, l)} Dellivery se aapke ${r.brand} order ke baare mein, jo aaj liya nahi gaya. Kya aapko yeh order chahiye? Haan to hum dobara deliver kar denge, nahi to wapas bhej denge.`;
       case "COD_NOT_READY":
-        return `Namaste, Dellivery se aapke ₹${r.amount} ke ${r.brand} order ke baare mein. Aaj cash ready nahi tha. Hum kisi aur din aa sakte hain, ya aap online pay kar sakte hain, hum payment link bhej denge. Kya karein?`;
+        if (!r.offerPrepaid) return `${hello(r, l)} Dellivery se aapke ₹${r.amount} ke ${r.brand} order ke baare mein. Aaj cash ready nahi tha. Dobara kab aayein? Hum ${window} aa sakte hain.`;
+        return `${hello(r, l)} Dellivery se aapke ₹${r.amount} ke ${r.brand} order ke baare mein. Aaj cash ready nahi tha. Hum kisi aur din aa sakte hain, ya aap online pay kar sakte hain, hum payment link bhej denge. Kya karein?`;
       default:
-        return `Namaste, Dellivery se aapke ${r.brand} order ke baare mein. Aaj hamare delivery partner aap tak nahi pahunch paaye. Dobara kab aayein? Hum ${window} aa sakte hain.`;
+        return `${hello(r, l)} Dellivery se aapke ${r.brand} order ke baare mein. Aaj hamare delivery partner aap tak nahi pahunch paaye. Dobara kab aayein? Hum ${window} aa sakte hain.`;
     }
   },
   ask_day: (r) => `Kaunsa din theek rahega? ${r.firstDay} se ${r.lastDay} tak, Sunday chhodkar.`,
@@ -150,32 +195,34 @@ const hinglish: Texts = {
   done_prepaid: (r) => `Ho gaya. Yeh raha aapka payment link: ${r.link}`,
   confirm_rto: (r) => `Theek hai. Kya delivery cancel karke parcel ${r.brand} ko wapas bhej dein?`,
   done_rto: (r) => `Ho gaya. Parcel ${r.brand} ko wapas bhej diya jayega. Batane ke liye dhanyavaad.`,
-  not_changed: () => "Theek hai, maine kuch nahi badla. Bataiye kya karna hai: delivery ka naya din, naya address, online payment, ya parcel wapas.",
+  not_changed: (r, l) => `Theek hai, maine kuch nahi badla. Bataiye kya karna hai: ${options("not_changed", r.options, l)}.`,
   no_discount: () => "Sorry, hum discount ya refund nahi de sakte. Hum aapki pasand ke din dobara deliver kar sakte hain, ya agar nahi chahiye to wapas bhej sakte hain.",
   redirect: (r) => `Main sirf aapke ${r.brand} order ki delivery mein madad kar sakta hoon. Kya hum ise dobara deliver karein?`,
   close_abuse: (_r, l) => `Pareshani ke liye maafi. Main yahin rukta hoon. Madad chahiye to ${desk[l]} se sampark karein.`,
   opted_out: () => "Theek hai. Is order ke baare mein aapko ab koi message nahi aayega.",
-  unclear: () => "Sorry, samajh nahi aaya. Aap delivery ka din aur time, naya address, \"online pay\" ya \"wapas\" likh sakte hain.",
+  unclear: (r, l) => `Sorry, samajh nahi aaya. Aap ${options("unclear", r.options, l)} likh sakte hain.`,
+  cash_only: (r) => `Sorry, is order ka payment sirf delivery par cash mein ho sakta hai. Dobara kis din aayein? ${r.firstDay} se ${r.lastDay} tak, Sunday chhodkar.`,
   handoff: () => "Main hamari team ke ek saathi ko bulata hoon. Woh yahin reply karenge.",
-  reminder: (r) => `Namaste, aapke ${r.brand} order ke baare mein yaad dila rahe the. Jab ho sake, yahin reply kar dijiye.`,
+  reminder: (r, l) => `${hello(r, l)} aapke ${r.brand} order ke baare mein yaad dila rahe the. Jab ho sake, yahin reply kar dijiye.`,
   write_pending: () => "Thank you. Main abhi update kar raha hoon, thodi der mein yahin confirm karunga.",
   already_done: (_r, l) => `Yeh order ho chuka hai. Kisi aur cheez ke liye ${desk[l]} se sampark karein.`,
 };
 
 const hi: Texts = {
-  opening: (r) => {
+  opening: (r, l) => {
     const window = `${r.firstDay} से ${r.lastDay} तक किसी भी दिन (रविवार नहीं), सुबह, दोपहर या शाम`;
     switch (r.reason) {
       case "ADDRESS_ISSUE":
-        return `नमस्ते, Dellivery से आपके ${r.brand} ऑर्डर के बारे में। हमारे डिलीवरी पार्टनर को आपका पता नहीं मिला। कृपया अपना पूरा पता भेजें: मकान नंबर, पास का लैंडमार्क और पिनकोड।`;
+        return `${hello(r, l)} Dellivery से आपके ${r.brand} ऑर्डर के बारे में। हमारे डिलीवरी पार्टनर को आपका पता नहीं मिला। कृपया अपना पूरा पता भेजें: मकान नंबर, पास का लैंडमार्क और पिनकोड।`;
       case "FUTURE_DELIVERY_REQUESTED":
-        return `नमस्ते, Dellivery से आपके ${r.brand} ऑर्डर के बारे में। आपने किसी और दिन डिलीवरी के लिए कहा था। कब आएँ? हम ${window} आ सकते हैं।`;
+        return `${hello(r, l)} Dellivery से आपके ${r.brand} ऑर्डर के बारे में। आपने किसी और दिन डिलीवरी के लिए कहा था। कब आएँ? हम ${window} आ सकते हैं।`;
       case "CUSTOMER_REFUSED":
-        return `नमस्ते, Dellivery से आपके ${r.brand} ऑर्डर के बारे में, जो आज लिया नहीं गया। क्या आपको यह ऑर्डर चाहिए? हाँ तो हम दोबारा डिलीवर कर देंगे, नहीं तो वापस भेज देंगे।`;
+        return `${hello(r, l)} Dellivery से आपके ${r.brand} ऑर्डर के बारे में, जो आज लिया नहीं गया। क्या आपको यह ऑर्डर चाहिए? हाँ तो हम दोबारा डिलीवर कर देंगे, नहीं तो वापस भेज देंगे।`;
       case "COD_NOT_READY":
-        return `नमस्ते, Dellivery से आपके ₹${r.amount} के ${r.brand} ऑर्डर के बारे में। आज नकद तैयार नहीं था। हम किसी और दिन आ सकते हैं, या आप ऑनलाइन भुगतान कर सकते हैं, हम पेमेंट लिंक भेज देंगे। क्या करें?`;
+        if (!r.offerPrepaid) return `${hello(r, l)} Dellivery से आपके ₹${r.amount} के ${r.brand} ऑर्डर के बारे में। आज नकद तैयार नहीं था। दोबारा कब आएँ? हम ${window} आ सकते हैं।`;
+        return `${hello(r, l)} Dellivery से आपके ₹${r.amount} के ${r.brand} ऑर्डर के बारे में। आज नकद तैयार नहीं था। हम किसी और दिन आ सकते हैं, या आप ऑनलाइन भुगतान कर सकते हैं, हम पेमेंट लिंक भेज देंगे। क्या करें?`;
       default:
-        return `नमस्ते, Dellivery से आपके ${r.brand} ऑर्डर के बारे में। आज हमारे डिलीवरी पार्टनर आप तक नहीं पहुँच पाए। दोबारा कब आएँ? हम ${window} आ सकते हैं।`;
+        return `${hello(r, l)} Dellivery से आपके ${r.brand} ऑर्डर के बारे में। आज हमारे डिलीवरी पार्टनर आप तक नहीं पहुँच पाए। दोबारा कब आएँ? हम ${window} आ सकते हैं।`;
     }
   },
   ask_day: (r) => `कौन सा दिन ठीक रहेगा? ${r.firstDay} से ${r.lastDay} तक, रविवार छोड़कर।`,
@@ -192,32 +239,34 @@ const hi: Texts = {
   done_prepaid: (r) => `हो गया। यह रहा आपका पेमेंट लिंक: ${r.link}`,
   confirm_rto: (r) => `ठीक है। क्या डिलीवरी रद्द करके पार्सल ${r.brand} को वापस भेज दें?`,
   done_rto: (r) => `हो गया। पार्सल ${r.brand} को वापस भेज दिया जाएगा। बताने के लिए धन्यवाद।`,
-  not_changed: () => "ठीक है, मैंने कुछ नहीं बदला। बताइए क्या करना है: डिलीवरी का नया दिन, नया पता, ऑनलाइन भुगतान, या पार्सल वापस।",
+  not_changed: (r, l) => `ठीक है, मैंने कुछ नहीं बदला। बताइए क्या करना है: ${options("not_changed", r.options, l)}।`,
   no_discount: () => "माफ़ कीजिए, हम छूट या रिफ़ंड नहीं दे सकते। हम आपकी पसंद के दिन दोबारा डिलीवर कर सकते हैं, या अगर नहीं चाहिए तो वापस भेज सकते हैं।",
   redirect: (r) => `मैं सिर्फ़ आपके ${r.brand} ऑर्डर की डिलीवरी में मदद कर सकता हूँ। क्या हम इसे दोबारा डिलीवर करें?`,
   close_abuse: (_r, l) => `परेशानी के लिए माफ़ी। मैं यहीं रुकता हूँ। मदद चाहिए तो ${desk[l]} से संपर्क करें।`,
   opted_out: () => "ठीक है। इस ऑर्डर के बारे में आपको अब कोई मैसेज नहीं आएगा।",
-  unclear: () => "माफ़ कीजिए, समझ नहीं आया। आप डिलीवरी का दिन और समय, नया पता, \"ऑनलाइन भुगतान\" या \"वापस\" लिख सकते हैं।",
+  unclear: (r, l) => `माफ़ कीजिए, समझ नहीं आया। आप ${options("unclear", r.options, l)} लिख सकते हैं।`,
+  cash_only: (r) => `माफ़ कीजिए, इस ऑर्डर का भुगतान सिर्फ़ डिलीवरी पर नकद में हो सकता है। दोबारा किस दिन आएँ? ${r.firstDay} से ${r.lastDay} तक, रविवार छोड़कर।`,
   handoff: () => "मैं हमारी टीम के एक साथी को बुलाता हूँ। वे यहीं जवाब देंगे।",
-  reminder: (r) => `नमस्ते, आपके ${r.brand} ऑर्डर के बारे में याद दिला रहे थे। जब हो सके, यहीं जवाब दे दीजिए।`,
+  reminder: (r, l) => `${hello(r, l)} आपके ${r.brand} ऑर्डर के बारे में याद दिला रहे थे। जब हो सके, यहीं जवाब दे दीजिए।`,
   write_pending: () => "धन्यवाद। मैं अभी अपडेट कर रहा हूँ, थोड़ी देर में यहीं पुष्टि करूँगा।",
   already_done: (_r, l) => `यह ऑर्डर हो चुका है। किसी और चीज़ के लिए ${desk[l]} से संपर्क करें।`,
 };
 
 const ta: Texts = {
-  opening: (r) => {
+  opening: (r, l) => {
     const window = `${r.firstDay} முதல் ${r.lastDay} வரை எந்த நாளிலும் (ஞாயிறு தவிர), காலை, மதியம் அல்லது மாலை`;
     switch (r.reason) {
       case "ADDRESS_ISSUE":
-        return `வணக்கம், உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. எங்கள் டெலிவரி பார்ட்னரால் உங்கள் முகவரியைக் கண்டுபிடிக்க முடியவில்லை. வீட்டு எண், அருகிலுள்ள அடையாளம் மற்றும் பின்கோடுடன் முழு முகவரியை அனுப்புங்கள்.`;
+        return `${hello(r, l)} உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. எங்கள் டெலிவரி பார்ட்னரால் உங்கள் முகவரியைக் கண்டுபிடிக்க முடியவில்லை. வீட்டு எண், அருகிலுள்ள அடையாளம் மற்றும் பின்கோடுடன் முழு முகவரியை அனுப்புங்கள்.`;
       case "FUTURE_DELIVERY_REQUESTED":
-        return `வணக்கம், உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. வேறு நாளில் டெலிவரி செய்யச் சொன்னீர்கள். எப்போது வரலாம்? ${window} வர முடியும்.`;
+        return `${hello(r, l)} உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. வேறு நாளில் டெலிவரி செய்யச் சொன்னீர்கள். எப்போது வரலாம்? ${window} வர முடியும்.`;
       case "CUSTOMER_REFUSED":
-        return `வணக்கம், இன்று பெறப்படாத உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. இந்த ஆர்டர் இன்னும் வேண்டுமா? ஆம் என்றால் மீண்டும் டெலிவரி செய்வோம், இல்லையென்றால் திருப்பி அனுப்புவோம்.`;
+        return `${hello(r, l)} இன்று பெறப்படாத உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. இந்த ஆர்டர் இன்னும் வேண்டுமா? ஆம் என்றால் மீண்டும் டெலிவரி செய்வோம், இல்லையென்றால் திருப்பி அனுப்புவோம்.`;
       case "COD_NOT_READY":
-        return `வணக்கம், உங்கள் ₹${r.amount} ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. இன்று பணம் தயாராக இல்லை. வேறு நாளில் வரலாம், அல்லது ஆன்லைனில் செலுத்தலாம், நாங்கள் பேமென்ட் லிங்க் அனுப்புவோம். எது வேண்டும்?`;
+        if (!r.offerPrepaid) return `${hello(r, l)} உங்கள் ₹${r.amount} ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. இன்று பணம் தயாராக இல்லை. மீண்டும் எப்போது வரலாம்? ${window} வர முடியும்.`;
+        return `${hello(r, l)} உங்கள் ₹${r.amount} ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. இன்று பணம் தயாராக இல்லை. வேறு நாளில் வரலாம், அல்லது ஆன்லைனில் செலுத்தலாம், நாங்கள் பேமென்ட் லிங்க் அனுப்புவோம். எது வேண்டும்?`;
       default:
-        return `வணக்கம், உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. இன்று எங்கள் டெலிவரி பார்ட்னரால் உங்களைத் தொடர்பு கொள்ள முடியவில்லை. மீண்டும் எப்போது வரலாம்? ${window} வர முடியும்.`;
+        return `${hello(r, l)} உங்கள் ${r.brand} ஆர்டர் பற்றி Dellivery-இலிருந்து. இன்று எங்கள் டெலிவரி பார்ட்னரால் உங்களைத் தொடர்பு கொள்ள முடியவில்லை. மீண்டும் எப்போது வரலாம்? ${window} வர முடியும்.`;
     }
   },
   ask_day: (r) => `எந்த நாள் வசதி? ${r.firstDay} முதல் ${r.lastDay} வரை, ஞாயிறு தவிர.`,
@@ -234,14 +283,15 @@ const ta: Texts = {
   done_prepaid: (r) => `முடிந்தது. உங்கள் பேமென்ட் லிங்க்: ${r.link}`,
   confirm_rto: (r) => `புரிகிறது. டெலிவரியை ரத்து செய்து பார்சலை ${r.brand}-க்கு திருப்பி அனுப்பட்டுமா?`,
   done_rto: (r) => `முடிந்தது. பார்சல் ${r.brand}-க்கு திருப்பி அனுப்பப்படும். தெரிவித்ததற்கு நன்றி.`,
-  not_changed: () => "சரி, எதையும் மாற்றவில்லை. என்ன வேண்டும் என்று சொல்லுங்கள்: புதிய டெலிவரி நாள், புதிய முகவரி, ஆன்லைன் பேமென்ட், அல்லது பார்சலைத் திருப்பி அனுப்புவது.",
+  not_changed: (r, l) => `சரி, எதையும் மாற்றவில்லை. என்ன வேண்டும் என்று சொல்லுங்கள்: ${options("not_changed", r.options, l)}.`,
   no_discount: () => "மன்னிக்கவும், தள்ளுபடி அல்லது பணத்தைத் திருப்பித் தர முடியாது. உங்களுக்கு வசதியான நாளில் மீண்டும் டெலிவரி செய்யலாம், வேண்டாம் என்றால் திருப்பி அனுப்பலாம்.",
   redirect: (r) => `உங்கள் ${r.brand} டெலிவரிக்கு மட்டுமே என்னால் உதவ முடியும். மீண்டும் டெலிவரி செய்யட்டுமா?`,
   close_abuse: (_r, l) => `சிரமத்திற்கு மன்னிக்கவும். இங்கே நிறுத்துகிறேன். உதவி வேண்டுமென்றால் ${desk[l]}-ஐத் தொடர்பு கொள்ளுங்கள்.`,
   opted_out: () => "சரி. இந்த ஆர்டர் பற்றி இனி உங்களுக்கு மெசேஜ் வராது.",
-  unclear: () => "மன்னிக்கவும், புரியவில்லை. டெலிவரி நாள் மற்றும் நேரம், புதிய முகவரி, \"ஆன்லைன் பேமென்ட்\" அல்லது \"திருப்பி அனுப்பு\" என்று பதில் அனுப்பலாம்.",
+  unclear: (r, l) => `மன்னிக்கவும், புரியவில்லை. ${options("unclear", r.options, l)} என்று பதில் அனுப்பலாம்.`,
+  cash_only: (r) => `மன்னிக்கவும், இந்த ஆர்டருக்கு டெலிவரியின்போது பணமாக மட்டுமே செலுத்த முடியும். மீண்டும் எந்த நாள் வரலாம்? ${r.firstDay} முதல் ${r.lastDay} வரை, ஞாயிறு தவிர.`,
   handoff: () => "எங்கள் குழுவில் ஒருவரை உதவச் சொல்கிறேன். அவர் இங்கே பதில் அளிப்பார்.",
-  reminder: (r) => `வணக்கம், உங்கள் ${r.brand} ஆர்டர் பற்றி நினைவூட்டுகிறோம். முடிந்தபோது இங்கே பதில் அனுப்புங்கள்.`,
+  reminder: (r, l) => `${hello(r, l)} உங்கள் ${r.brand} ஆர்டர் பற்றி நினைவூட்டுகிறோம். முடிந்தபோது இங்கே பதில் அனுப்புங்கள்.`,
   write_pending: () => "நன்றி. இப்போது புதுப்பிக்கிறேன், சிறிது நேரத்தில் இங்கே உறுதி செய்கிறேன்.",
   already_done: (_r, l) => `இந்த ஆர்டர் ஏற்கனவே முடிந்தது. வேறு எதற்கும் ${desk[l]}-ஐத் தொடர்பு கொள்ளுங்கள்.`,
 };

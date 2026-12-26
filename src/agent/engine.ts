@@ -13,6 +13,7 @@ import type { LlmExtractor } from "./nlu/gemini.js";
 import type { Language } from "./nlu/types.js";
 import { understand } from "./nlu/understand.js";
 import { llmCostInr } from "../costs.js";
+import { BrandBook, fitLanguage } from "./brands.js";
 import { render, type Reply } from "./templates.js";
 import type { NdrRow } from "../ndr/ingest.js";
 
@@ -24,6 +25,8 @@ export interface EngineDeps {
   llm?: LlmExtractor;
   clock?: Clock;
   logger?: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void };
+  /** Per-brand rules. Defaults to everything allowed for every brand. */
+  brands?: BrandBook;
 }
 
 /** Ritu: "One reminder. Then it comes to my team. We don't spam." */
@@ -48,11 +51,13 @@ export function openingLanguage(ndr: Pick<NdrRow, "preferredLanguage">, city: st
 
 export class ConversationEngine {
   private readonly clock: Clock;
+  private readonly brands: BrandBook;
   private readonly locks = new Map<string, Promise<unknown>>();
   private jobTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: EngineDeps) {
     this.clock = deps.clock ?? systemClock;
+    this.brands = deps.brands ?? new BrandBook();
   }
 
   /**
@@ -69,13 +74,17 @@ export class ConversationEngine {
     if (existing) return { conversationId: existing.id, chatToken: existing.chatToken, messages: await this.botMessages(existing.id), created: false };
 
     const city = ndr.address.city;
-    const lang = opts.language ?? openingLanguage(ndr, city);
+    const rules = this.brands.rules(ndr.brand);
+    const lang = fitLanguage(rules, opts.language ?? openingLanguage(ndr, city));
     const today = istDate(this.clock.now());
     const opening: Reply = {
       key: "opening",
       reason: ndr.reasonCode,
       brand: ndr.brand,
       amount: Number(ndr.codAmount),
+      name: ndr.customerName,
+      tone: rules.tone,
+      offerPrepaid: rules.actions.includes("payment-mode"),
       ...windowLabels(today, lang),
     };
     const id = `conv_${randomBytes(9).toString("base64url")}`;
@@ -103,6 +112,11 @@ export class ConversationEngine {
     await db.insert(messages).values({ conversationId: id, author: "bot", text, meta: { template: "opening" } });
     await this.timeline(ndr, id, "CONVERSATION_OPENED", { channel, language: lang });
     return { conversationId: id, chatToken: created.chatToken, messages: [text], created: true };
+  }
+
+  /** The brand's rules, for the console. */
+  brandRules(brand: string) {
+    return this.brands.rules(brand);
   }
 
   /** Someone from the desk takes the chat. The bot stops replying and sends no reminders. */
@@ -175,7 +189,8 @@ export class ConversationEngine {
     return this.forEachDue(conversations.reminderDueAt, limit, async (conv, ndr) => {
       if (conv.reminderSentAt) return false;
       const lang = (conv.language as Language | null) ?? "en";
-      await this.sendBot(conv.id, [{ key: "reminder", brand: ndr.brand }], lang);
+      const { tone } = this.brands.rules(ndr.brand);
+      await this.sendBot(conv.id, [{ key: "reminder", brand: ndr.brand, name: ndr.customerName, tone }], lang);
       await this.deps.db
         .update(conversations)
         .set({ reminderSentAt: new Date(this.clock.now()), handoffDueAt: new Date(nextSendableTime(this.clock.now() + HANDOFF_AFTER_MS)) })
@@ -357,7 +372,8 @@ export class ConversationEngine {
       },
       this.deps.llm,
     );
-    const lang: Language = u.language ?? (conv.language as Language) ?? "en";
+    const rules = this.brands.rules(ndr.brand);
+    const lang = fitLanguage(rules, u.language ?? (conv.language as Language) ?? "en");
     await this.timeline(ndr, conversationId, "CUSTOMER_REPLIED", { intent: u.intent, source: u.source });
 
     // Check a 6-digit pincode with the TMS before anything else (Karan: "use it before writing").
@@ -367,7 +383,7 @@ export class ConversationEngine {
       pincodeCheck = await (await this.deps.clientFor(ndr.tmsAccountId)).checkPincode(pin).catch(() => undefined);
     }
 
-    const env = { today, pincodeCheck };
+    const env = { today, pincodeCheck, rules };
     const decision = decide(snapshot, u, env, lang);
     let replies = decision.replies;
     let next = decision.next;

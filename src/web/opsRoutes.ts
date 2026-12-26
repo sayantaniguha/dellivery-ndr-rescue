@@ -59,7 +59,8 @@ export function registerOpsRoutes(app: FastifyInstance, deps: { db: Db; engine: 
 
     scope.get<{ Params: { id: string } }>("/api/ops/conversations/:id", async (req, reply) => {
       const detail = await conversationDetail(db, req.params.id);
-      return detail ?? reply.code(404).send({ error: "No such conversation" });
+      if (!detail) return reply.code(404).send({ error: "No such conversation" });
+      return { ...detail, brandRules: engine.brandRules(detail.ndr.brand) };
     });
 
     const act = (fn: (id: string, user: string, text?: string) => Promise<void>, needsText = false) =>

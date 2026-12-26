@@ -229,7 +229,7 @@ describe("customers who go quiet", () => {
 
     clock.advance(1 * MIN);
     await engine.runDueWork();
-    expect((await lastBot()).text).toBe("Hi again, just checking about your Plum order. Please reply here when you can.");
+    expect((await lastBot()).text).toBe("Hi Test, just checking about your Plum order. Please reply here when you can.");
 
     clock.advance(120 * MIN);
     await engine.runDueWork();

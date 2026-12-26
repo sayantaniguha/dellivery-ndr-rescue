@@ -24,9 +24,9 @@ export function registerPages(app: FastifyInstance): void {
     const body = files.get(name);
     if (!body) return reply.code(404).send({ error: "Not found" });
     const type = TYPES[path.extname(name)]!;
-    reply.header("content-type", type).header("x-content-type-options", "nosniff");
-    if (name.endsWith(".html")) reply.header("content-security-policy", CSP).header("referrer-policy", "no-referrer").header("cache-control", "no-cache");
-    else reply.header("cache-control", "public, max-age=300");
+    // no-cache: the browser checks every time, so a deploy never pairs a new page with an old script.
+    reply.header("content-type", type).header("x-content-type-options", "nosniff").header("cache-control", "no-cache");
+    if (name.endsWith(".html")) reply.header("content-security-policy", CSP).header("referrer-policy", "no-referrer");
     return reply.send(body);
   };
 

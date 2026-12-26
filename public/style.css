@@ -58,6 +58,7 @@ button { cursor: pointer; }
 .card + .card { margin-top: 16px; }
 .card h2 { margin: 0 0 12px; font-size: 17px; }
 .try form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; }
+.try form .wide { grid-column: 1 / -1; }
 .try form .actions { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; }
 .result { display: grid; gap: 10px; }
 .result .links { display: flex; flex-wrap: wrap; gap: 10px; }

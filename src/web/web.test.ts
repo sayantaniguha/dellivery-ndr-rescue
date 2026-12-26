@@ -10,6 +10,7 @@ import { FakeTms, fakeNdr } from "../tms/fakeTms.js";
 import { SlidingWindowLimiter } from "../tms/rateLimiter.js";
 import { OpsAuth, parseOpsUsers } from "./auth.js";
 import { registerChatRoutes } from "./chatRoutes.js";
+import { BrandBook, DEFAULT_RULES } from "../agent/brands.js";
 import { registerOpsRoutes } from "./opsRoutes.js";
 import { registerPages } from "./pages.js";
 import { registerTryRoutes } from "./tryRoutes.js";
@@ -23,7 +24,7 @@ beforeAll(async () => {
 afterAll(() => database?.close());
 
 let seq = 0;
-async function setup(opts: { sandboxDown?: boolean } = {}) {
+async function setup(opts: { sandboxDown?: boolean; brands?: BrandBook } = {}) {
   const n = ++seq;
   const clock = new ManualClock(); // Tue 22 Dec 2026, 10:00 IST
   const seeded = fakeNdr(n * 100, { reason_code: "COD_NOT_READY" });
@@ -34,7 +35,7 @@ async function setup(opts: { sandboxDown?: boolean } = {}) {
       : tms.fetch(input, init);
   const client = new TmsClient({ baseUrl: "https://tms.test", apiKey: "test-key", limiter: new SlidingWindowLimiter(28, 60_000, clock), clock, fetch: fetchImpl, random: () => 0.5, maxRetries: 0 });
   const accountId = await ensureAccount(database.db, `web-key-${n}`, SECRET);
-  const engine = new ConversationEngine({ db: database.db, clientFor: async () => client, clock });
+  const engine = new ConversationEngine({ db: database.db, clientFor: async () => client, clock, brands: opts.brands });
 
   const app = Fastify();
   const auth = new OpsAuth(parseOpsUsers("desk:rescue-demo,ritu:rescue-demo"), SECRET, false);
@@ -52,8 +53,8 @@ async function setup(opts: { sandboxDown?: boolean } = {}) {
     const res = await json("POST", "/api/ops/login", { user, password: "rescue-demo" });
     return String(res.headers["set-cookie"]).split(";")[0]!;
   };
-  const tryChat = async (reason = "FUTURE_DELIVERY_REQUESTED", language = "en") => {
-    const res = await json("POST", "/api/try/ndr", { reason_code: reason, language });
+  const tryChat = async (reason = "FUTURE_DELIVERY_REQUESTED", language = "en", brand?: string) => {
+    const res = await json("POST", "/api/try/ndr", { reason_code: reason, language, brand });
     expect(res.status).toBe(200);
     const token = res.body.chatUrl.split("/").pop() as string;
     const say = (text: string) => json("POST", `/api/chat/${token}/messages`, { text });
@@ -79,6 +80,25 @@ describe("Try it", () => {
     const t = await tryChat("COD_NOT_READY");
     expect(t.source).toBe("feed");
     expect(t.awb).toBe(seeded.awb);
+  });
+
+  it("opens a chat for a chosen brand and follows that brand's rules", async () => {
+    const brands = new BrandBook({ default: DEFAULT_RULES, brands: { Plum: { tone: "formal", actions: ["reattempt", "address", "rto"] } } });
+    const { json, tryChat, accountId, seeded, login } = await setup({ brands });
+    await ingestNdr(database.db, accountId, seeded, "poll"); // seeded is a Plum order
+    const res = await json("POST", "/api/try/ndr", { reason_code: "COD_NOT_READY", language: "en", brand: "Nobody" });
+    expect(res.status).toBe(503); // no open NDR for that brand
+
+    const t = await tryChat("COD_NOT_READY", "en", "Plum");
+    expect(t.source).toBe("feed");
+    const opening = (await t.chat()).messages[0].text as string;
+    expect(opening).toMatch(/^Hello, /);
+    expect(opening).not.toContain("pay online");
+    await t.say("can I pay online?");
+    expect((await t.chat()).messages.at(-1).text).toMatch(/only be paid in cash/);
+
+    const detail = (await json("GET", `/api/ops/conversations/${t.conversationId}`, undefined, await login())).body;
+    expect(detail.brandRules).toMatchObject({ tone: "formal", actions: ["reattempt", "address", "rto"] });
   });
 });
 

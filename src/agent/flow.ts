@@ -1,6 +1,7 @@
 import type { ConversationState } from "../db/schema.js";
 import { dayOfWeek } from "../lib/time.js";
 import type { PincodeCheck, Slot } from "../tms/types.js";
+import { type BotAction, type BrandRules, DEFAULT_RULES } from "./brands.js";
 import type { AddressParts, Understanding } from "./nlu/types.js";
 import { formatDate, type MissingAddressPart, type Reply } from "./templates.js";
 import type { Language } from "./nlu/types.js";
@@ -39,6 +40,8 @@ export interface DecideEnv {
   today: string; // IST "YYYY-MM-DD"
   /** The TMS pincode check for a 6-digit pincode in this message, if the engine ran one. */
   pincodeCheck?: PincodeCheck;
+  /** The brand's rules (G2). Defaults to everything allowed. */
+  rules?: BrandRules;
 }
 
 export interface Decision {
@@ -72,6 +75,9 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
   const next: ConversationSnapshot = { ...conv, draft: { ...conv.draft } };
   const say = (...replies: Reply[]): Decision => ({ replies, next });
   const window = () => windowLabels(env.today, lang);
+  const rules = env.rules ?? DEFAULT_RULES;
+  const allowed = (a: BotAction) => rules.actions.includes(a);
+  const offer = rules.actions;
 
   // Opted out: never message again, whatever they send (brief: STOP is final).
   if (conv.state === "OPTED_OUT") return say();
@@ -116,11 +122,17 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
       return updateAddress(next, u.address ?? {}, env);
 
     case "pay_online":
+      if (!allowed("payment-mode")) {
+        // A cash-only brand: say so and book another day instead.
+        next.pending = undefined;
+        next.state = "COLLECTING";
+        return say({ key: "cash_only", ...window() });
+      }
       return confirm(next, { action: "payment-mode", payload: { mode: "prepaid" } }, { key: "confirm_prepaid" });
 
     case "refuse":
       // "Sometimes the brother ordered it": confirm once, don't argue, RTO if they say yes.
-      return confirm(next, { action: "rto", payload: { reason: rtoReason(conv.reasonCode) } }, { key: "confirm_rto", brand: conv.brand });
+      return returnIt(next);
 
     case "ask_discount":
       return say({ key: "no_discount" });
@@ -130,14 +142,12 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
 
     case "confirm_yes":
       // A yes with nothing to confirm: they want the parcel, or they're answering the opening.
-      if (conv.reasonCode === "ADDRESS_ISSUE") return say(askAddress(next.draft.address ?? {}));
-      if (conv.reasonCode === "COD_NOT_READY") return unclear(next);
+      if (conv.reasonCode === "ADDRESS_ISSUE") return allowed("address") ? say(askAddress(next.draft.address ?? {})) : handOff(next);
+      if (conv.reasonCode === "COD_NOT_READY" && allowed("payment-mode")) return unclear(next); // "yes" to which option?
       return reschedule(next, u, env, lang);
 
     case "confirm_no":
-      if (conv.asked === "want_it") {
-        return confirm(next, { action: "rto", payload: { reason: rtoReason(conv.reasonCode) } }, { key: "confirm_rto", brand: conv.brand });
-      }
+      if (conv.asked === "want_it") return returnIt(next);
       return unclear(next);
 
     default:
@@ -158,11 +168,23 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
         // "No, don't return it": they want it after all.
         return say({ key: "ask_day", ...windowLabels(e.today, l) });
       default:
-        return say({ key: "not_changed" });
+        return say({ key: "not_changed", options: offer });
     }
   }
 
+  function returnIt(n: ConversationSnapshot): Decision {
+    if (!allowed("rto")) return handOff(n); // the brand wants a person to try saving the order
+    return confirm(n, { action: "rto", payload: { reason: rtoReason(conv.reasonCode) } }, { key: "confirm_rto", brand: conv.brand });
+  }
+
+  function handOff(n: ConversationSnapshot): Decision {
+    n.state = "HANDED_TO_OPS";
+    n.pending = undefined;
+    return say({ key: "handoff" });
+  }
+
   function reschedule(n: ConversationSnapshot, msg: Understanding, e: DecideEnv, l: Language): Decision {
+    if (!allowed("reattempt")) return handOff(n);
     if (msg.dayOffset !== undefined) n.draft.dayOffset = msg.dayOffset;
     if (msg.slot) n.draft.slot = msg.slot;
     n.pending = undefined;
@@ -183,6 +205,7 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
   }
 
   function updateAddress(n: ConversationSnapshot, given: AddressParts, e: DecideEnv): Decision {
+    if (!allowed("address")) return handOff(n);
     n.pending = undefined;
     n.state = "COLLECTING";
     const merged: AddressParts = { ...n.draft.address };
@@ -221,12 +244,8 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
   function unclear(n: ConversationSnapshot): Decision {
     n.unclearCount = conv.unclearCount + 1;
     // Ask again at most twice, then a person takes over.
-    if (n.unclearCount > 2) {
-      n.state = "HANDED_TO_OPS";
-      n.pending = undefined;
-      return say({ key: "handoff" });
-    }
-    return say({ key: "unclear" });
+    if (n.unclearCount > 2) return handOff(n);
+    return say({ key: "unclear", options: offer });
   }
 }
 

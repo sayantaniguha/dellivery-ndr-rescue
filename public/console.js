@@ -193,6 +193,11 @@ async function loadDetail() {
   $("d-facts").textContent =
     `${n.customerName} · ${n.phone} · ${n.city} ${n.pincode} · COD ₹${n.codAmount} · ${REASONS[n.reasonCode] || n.reasonCode}, attempt ${n.attemptNo}` +
     `${n.courierRemark ? ` · courier: "${n.courierRemark}"` : ""} · language ${d.language || "–"} · ${d.channel === "eval" ? "test API" : "web chat"}`;
+  const r = d.brandRules;
+  const notAllowed = Object.keys(ACTIONS).filter((a) => a !== "opt-out" && !r.actions.includes(a));
+  $("d-rules").textContent =
+    `${n.brand} rules: ${r.tone} tone · languages ${r.languages.join(", ")}` +
+    (notAllowed.length ? ` · to the desk: ${notAllowed.map((a) => ACTIONS[a]).join(", ")}` : " · bot may do everything");
   const outcome = d.outcome || d.pendingOutcome;
   $("d-outcome").textContent = outcome ? `${d.outcome ? "Outcome" : "Proposed"}: ${ACTIONS[outcome.action] || outcome.action} ${describe(outcome.payload)}` : "";
 

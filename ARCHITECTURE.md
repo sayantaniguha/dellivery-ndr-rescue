@@ -62,6 +62,7 @@ Schema: `src/db/schema.ts`. Migrations: `drizzle/`.
 - **Webhook plus polling.** The webhook is fast but drops events, so we poll as well. A full sweep is 40 requests, over a minute of budget. New NDRs are added at the end of the feed, so a normal poll reads only the last page or two, and a full sweep runs every 30 minutes in case pages shifted.
 - **The webhook is only a hint.** It has no signature, so we take just the AWB from it and read the NDR back from the TMS with our own key. A fake AWB finds nothing.
 - **The rate limiter counts requests in a rolling 60 seconds, per key.** It's stricter than a token bucket and never goes over 30 a minute. It works in memory, so the service runs as a single instance. Polling gets at most 21 of the 28 slots a minute, so a chat that starts mid-sweep doesn't wait.
+- **Brand rules live in a JSON file in the repo.** A change is reviewed and deployed like code, and a bad file stops the app at startup instead of halfway through a chat. There's no screen to edit them yet.
 - **Our own web chat, not WhatsApp.** No Meta approval needed, and testers can open it from the live link. The channel is behind one interface, so swapping it later is contained.
 - **Postgres, with PGlite for local work.** Tests and development need no database server, and production uses a hosted Postgres.
 - **Gemini free tier.** Cost is near zero, but it has rate limits and sometimes returns 503s. Rules handle the common replies without an LLM call, and the provider can be swapped in one place.

@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import { BrandBook } from "./agent/brands.js";
 import { ConversationEngine } from "./agent/engine.js";
 import { registerEvalRoutes } from "./agent/evalRoutes.js";
 import { GeminiExtractor } from "./agent/nlu/gemini.js";
@@ -53,7 +54,8 @@ const clientForAccount = (accountId: number) => {
 };
 
 const llm = env.GEMINI_API_KEY && env.LLM_MODEL ? new GeminiExtractor({ apiKey: env.GEMINI_API_KEY, model: env.LLM_MODEL }) : undefined;
-const engine = new ConversationEngine({ db, clientFor: clientForAccount, llm, logger: app.log.child({ component: "conversation" }) });
+const brands = BrandBook.load();
+const engine = new ConversationEngine({ db, clientFor: clientForAccount, llm, brands, logger: app.log.child({ component: "conversation" }) });
 
 if (env.EVAL_HOOKS_ENABLED) {
   registerEvalRoutes(app, { db, engine, appSecret: env.APP_SECRET, clientForKey: tmsClientFor });

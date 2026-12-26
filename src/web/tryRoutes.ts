@@ -11,11 +11,12 @@ import { Throttle } from "./throttle.js";
 /**
  * "Try it": opens a chat on a test NDR so anyone can play the customer without setting anything up.
  * It asks the TMS sandbox for a fresh NDR. If the sandbox won't create one, it uses an open NDR
- * from the feed that has no conversation yet.
+ * from the feed that has no conversation yet. Picking a brand always uses the feed: the sandbox
+ * can't set one.
  */
 
 export const REASONS = ["CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "COD_NOT_READY", "FUTURE_DELIVERY_REQUESTED", "CUSTOMER_REFUSED"] as const;
-const body = z.object({ reason_code: z.enum(REASONS), language: z.enum(["en", "hinglish", "hi", "ta"]) });
+const body = z.object({ reason_code: z.enum(REASONS), language: z.enum(["en", "hinglish", "hi", "ta"]), brand: z.string().max(60).optional() });
 const SANDBOX_COOLDOWN_MS = 10 * 60_000;
 
 export interface TryDeps {
@@ -48,12 +49,12 @@ export function registerTryRoutes(app: FastifyInstance, deps: TryDeps): void {
     }
   }
 
-  async function fromFeed(reason: string): Promise<NdrRow | undefined> {
+  async function fromFeed(reason: string, brand?: string): Promise<NdrRow | undefined> {
     const candidates = await db
       .select({ ndr: ndrs })
       .from(ndrs)
       .leftJoin(conversations, eq(conversations.ndrRowId, ndrs.id))
-      .where(and(eq(ndrs.tmsAccountId, accountId), eq(ndrs.reasonCode, reason), isNull(conversations.id)))
+      .where(and(eq(ndrs.tmsAccountId, accountId), eq(ndrs.reasonCode, reason), brand ? eq(ndrs.brand, brand) : undefined, isNull(conversations.id)))
       .orderBy(sql`random()`)
       .limit(5);
     for (const { ndr } of candidates) {
@@ -70,9 +71,9 @@ export function registerTryRoutes(app: FastifyInstance, deps: TryDeps): void {
     if (!perIp.take(req.ip) || !overall.take("all")) {
       return reply.code(429).send({ error: "Lots of test chats have been opened just now. Please try again in a few minutes." });
     }
-    const { reason_code, language } = parsed.data;
-    const sandbox = await fromSandbox(reason_code, language);
-    const ndr = sandbox ?? (await fromFeed(reason_code));
+    const { reason_code, language, brand } = parsed.data;
+    const sandbox = brand ? undefined : await fromSandbox(reason_code, language);
+    const ndr = sandbox ?? (await fromFeed(reason_code, brand));
     if (!ndr) return reply.code(503).send({ error: "Couldn't get a test NDR from the TMS right now. Please try again." });
 
     const started = await engine.start(ndr, "web", { language });

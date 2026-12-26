@@ -1,0 +1,12 @@
+{
+  "default": {
+    "tone": "friendly",
+    "actions": ["reattempt", "address", "payment-mode", "rto"],
+    "languages": ["en", "hinglish", "hi", "ta"]
+  },
+  "brands": {
+    "Wakefit": { "tone": "formal", "actions": ["reattempt", "address", "payment-mode"] },
+    "Bombay Shaving Co": { "actions": ["reattempt", "address", "rto"] },
+    "Lenskart Lite": { "tone": "formal", "languages": ["en", "hi"] }
+  }
+}

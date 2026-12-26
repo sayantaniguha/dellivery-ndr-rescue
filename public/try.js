@@ -11,7 +11,7 @@ form.addEventListener("submit", async (event) => {
     const res = await fetch("/api/try/ndr", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reason_code: form.reason_code.value, language: form.language.value }),
+      body: JSON.stringify({ reason_code: form.reason_code.value, language: form.language.value, brand: form.brand.value || undefined }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
