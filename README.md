@@ -18,7 +18,7 @@ npm run dev
 
 Fill in `.env`; every variable is listed in `.env.example`.
 
-- `TMS_API_KEY`: create one with `POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants` and body `{"name": "..."}`
+- `TMS_API_KEY`: create one with `POST https://em6eedf3kv.ap-south-1.awsapprunner.com/v1/sandbox/tenants` and body `{"name": "..."}`
 - `GEMINI_API_KEY` and `LLM_MODEL`: from Google AI Studio
 - `DATABASE_URL`: leave it empty to use a local embedded database in `.data/`; use a Postgres URL in production (for Supabase, the session pooler URL ending in `?sslmode=verify-full&sslrootcert=certs/supabase-ca.crt`)
 - `APP_SECRET`: any 32+ random characters; encrypts stored TMS keys

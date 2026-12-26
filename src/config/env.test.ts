@@ -16,7 +16,7 @@ describe("parseEnv", () => {
   it("applies defaults in development", () => {
     const env = parseEnv({});
     expect(env.PORT).toBe(3000);
-    expect(env.TMS_BASE_URL).toBe("https://d2fx6o52qv8n2b.cloudfront.net");
+    expect(env.TMS_BASE_URL).toBe("https://em6eedf3kv.ap-south-1.awsapprunner.com");
     expect(env.EVAL_HOOKS_ENABLED).toBe(false);
   });
 

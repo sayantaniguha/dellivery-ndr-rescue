@@ -23,7 +23,7 @@ const envSchema = z
     // Encrypts stored TMS keys. The dev default is for local use only.
     APP_SECRET: z.string().min(32).default("dev-only-secret-do-not-use-in-production"),
     DATABASE_URL: optionalString,
-    TMS_BASE_URL: z.url().default("https://d2fx6o52qv8n2b.cloudfront.net"),
+    TMS_BASE_URL: z.url().default("https://em6eedf3kv.ap-south-1.awsapprunner.com"),
     TMS_API_KEY: optionalString,
     GEMINI_API_KEY: optionalString,
     LLM_MODEL: optionalString,
