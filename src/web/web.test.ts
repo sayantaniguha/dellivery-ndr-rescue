@@ -139,6 +139,11 @@ describe("ops console", () => {
     expect(list.body.conversations.map((c: { id: string }) => c.id)).toContain(t.conversationId);
 
     expect((await json("POST", `/api/ops/conversations/${t.conversationId}/takeover`, {}, cookie)).status).toBe(200);
+    // Taken over, it moves from "In progress" to "Needs desk" and isn't listed twice.
+    const ids = async (status: string) =>
+      (await json("GET", `/api/ops/conversations?status=${status}`, undefined, cookie)).body.conversations.map((c: { id: string }) => c.id);
+    expect(await ids("desk")).toContain(t.conversationId);
+    expect(await ids("active")).not.toContain(t.conversationId);
     await t.say("hello? anyone there");
     // The bot stays quiet while the desk has the chat.
     expect((await t.chat()).messages.at(-1).from).toBe("me");

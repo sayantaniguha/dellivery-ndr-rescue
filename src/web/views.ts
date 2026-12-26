@@ -33,7 +33,8 @@ export async function listConversations(db: Db, f: ListFilters, limit = 200) {
   if (f.status === "desk") {
     where.push(or(inArray(conversations.state, STATUS_GROUPS.desk), eq(conversations.humanTakeover, true))!);
   } else if (f.status) {
-    where.push(inArray(conversations.state, STATUS_GROUPS[f.status]));
+    // A chat the desk has taken over is listed under "Needs desk" only, so no chat is in two tabs.
+    where.push(inArray(conversations.state, STATUS_GROUPS[f.status]), eq(conversations.humanTakeover, false));
   }
   if (f.brand) where.push(eq(ndrs.brand, f.brand));
   if (f.reason) where.push(eq(ndrs.reasonCode, f.reason));

@@ -33,10 +33,10 @@
         <div class="filters">
           <div class="tabs" id="tabs">
             <button type="button" data-status="" class="on">All</button>
-            <button type="button" data-status="active">In progress</button>
-            <button type="button" data-status="desk">Needs desk</button>
-            <button type="button" data-status="resolved">Resolved</button>
-            <button type="button" data-status="closed">Closed</button>
+            <button type="button" data-status="active" title="The bot is still talking to the customer">In progress</button>
+            <button type="button" data-status="desk" title="Handed to the desk, or taken over by someone on it">Needs desk</button>
+            <button type="button" data-status="resolved" title="The customer confirmed and the TMS has the update">Resolved</button>
+            <button type="button" data-status="closed" title="Ended with no TMS change: the customer sent STOP (opted out) or the chat was closed after abuse">Closed</button>
           </div>
           <div class="row">
             <select id="brand" aria-label="Brand"><option value="">All brands</option></select>
@@ -53,9 +53,9 @@
           <div class="main">
             <div class="head">
               <div class="top">
+                <button class="btn secondary back" id="back" type="button">← All</button>
                 <span class="awb" id="d-awb"></span>
                 <span class="badge" id="d-state"></span>
-                <span class="badge info hidden" id="d-takeover"></span>
                 <div class="actions">
                   <button class="btn secondary" id="takeover" type="button">Take over</button>
                   <button class="btn secondary hidden" id="handback" type="button">Hand back to bot</button>

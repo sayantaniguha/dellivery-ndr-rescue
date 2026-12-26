@@ -556,6 +556,7 @@ function toSnapshot(conv: ConversationRow, ndr: NdrRow): ConversationSnapshot {
     reasonCode: ndr.reasonCode,
     brand: ndr.brand,
     city: ndr.address.city,
+    pincode: ndr.address.pincode,
     draft: stored.draft ?? {},
     pending: (conv.pendingOutcome as WriteRequest | null) ?? undefined,
     unclearCount: conv.clarifyCount,

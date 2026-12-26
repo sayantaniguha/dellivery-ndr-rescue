@@ -2,6 +2,7 @@ import type { ConversationState } from "../db/schema.js";
 import { dayOfWeek } from "../lib/time.js";
 import type { PincodeCheck, Slot } from "../tms/types.js";
 import { type BotAction, type BrandRules, DEFAULT_RULES } from "./brands.js";
+import { cityForPincode } from "./cities.js";
 import type { AddressParts, Understanding } from "./nlu/types.js";
 import { formatDate, type MissingAddressPart, type Reply } from "./templates.js";
 import type { Language } from "./nlu/types.js";
@@ -30,6 +31,8 @@ export interface ConversationSnapshot {
   reasonCode: string;
   brand: string;
   city: string;
+  /** The pincode on the NDR, to tell when a corrected one is in another city. */
+  pincode?: string;
   draft: Draft;
   /** The write we've read back to the customer and are waiting for a yes on. */
   pending?: WriteRequest;
@@ -222,6 +225,7 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
     // with one that looks like an address (has a house number).
     if (given.line1 && (!merged.line1 || /\d/.test(given.line1))) merged.line1 = given.line1;
     if (given.landmark) merged.landmark = given.landmark;
+    if (given.city) merged.city = given.city;
 
     if (given.pincode) {
       // Check before writing (Fatima: "the pincode is wrong very often").
@@ -243,7 +247,7 @@ export function decide(conv: ConversationSnapshot, u: Understanding, env: Decide
 
     const ask = askAddress(merged);
     if (ask.missing.length > 0) return say(ask);
-    const payload = { line1: merged.line1!, landmark: merged.landmark!, city: n.city, pincode: merged.pincode! };
+    const payload = { line1: merged.line1!, landmark: merged.landmark!, city: cityFor(n, merged), pincode: merged.pincode! };
     return confirm(n, { action: "address", payload }, { key: "confirm_address", ...payload });
   }
 
@@ -282,6 +286,17 @@ function asksForSame(pending: WriteRequest, u: Understanding, today: string): bo
     default:
       return false;
   }
+}
+
+/**
+ * The city to write: the one the customer named, else the one their new pincode is in when it
+ * isn't the NDR's area, else the NDR's own.
+ */
+function cityFor(n: ConversationSnapshot, a: AddressParts): string {
+  if (a.city) return a.city;
+  const pin = a.pincode!;
+  if (n.pincode && pin.slice(0, 3) === n.pincode.slice(0, 3)) return n.city;
+  return cityForPincode(pin) ?? n.city;
 }
 
 /** What's still missing for an address fix: house number, landmark and pincode (Fatima's list). */

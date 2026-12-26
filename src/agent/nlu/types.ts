@@ -24,6 +24,8 @@ export interface AddressParts {
   landmark?: string;
   /** As typed. May be invalid (e.g. 5 digits); the flow checks it before writing. */
   pincode?: string;
+  /** Only when the customer names a city we know ("Bangalore", "சென்னை"). */
+  city?: string;
 }
 
 export interface Understanding {

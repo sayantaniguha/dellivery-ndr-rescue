@@ -51,7 +51,21 @@ describe("decide", () => {
     const b = decide(a.next, u("update_address", { address: { line1: "Sorry, it is", pincode: "560034" } }), { today: TUE }, "en");
     expect(b.replies[0]).toMatchObject({ key: "ask_address", missing: ["landmark"] });
     const c = decide(b.next, u("update_address", { address: { landmark: "Forum Mall" } }), { today: TUE }, "en");
-    expect(c.replies[0]).toMatchObject({ key: "confirm_address", line1: "Flat 4B, Lake View", landmark: "Forum Mall", pincode: "560034", city: "Pune" });
+    // 560034 is a Bengaluru pincode, so the NDR's city (Pune) isn't written with it.
+    expect(c.replies[0]).toMatchObject({ key: "confirm_address", line1: "Flat 4B, Lake View", landmark: "Forum Mall", pincode: "560034", city: "Bengaluru" });
+  });
+
+  it("writes the city the new address is in", () => {
+    const start = conv({ reasonCode: "ADDRESS_ISSUE", city: "Mumbai", pincode: "400013" });
+    const address = (a: object) => decide(start, u("update_address", { address: { line1: "12 Gandhi St", landmark: "school", ...a } }), { today: TUE }, "en").replies[0];
+    // Named by the customer, it wins.
+    expect(address({ pincode: "600040", city: "Chennai" })).toMatchObject({ city: "Chennai" });
+    // Same area as the NDR: the NDR's city stays (it may be more exact, like Thane).
+    expect(address({ pincode: "400601" })).toMatchObject({ city: "Mumbai" });
+    // Another area we know: its city.
+    expect(address({ pincode: "600040" })).toMatchObject({ city: "Chennai" });
+    // Another area we don't know: the NDR's city, as before.
+    expect(address({ pincode: "682001" })).toMatchObject({ city: "Mumbai" });
   });
 
   it("doesn't take a pincode the TMS says it can't serve", () => {

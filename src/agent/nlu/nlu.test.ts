@@ -86,6 +86,16 @@ describe("rules: addresses", () => {
     expect(rules("Address galat hai. B-17, Green Park Extension, SBI ATM ke paas, pincode 11001").address?.pincode).toBe("11001");
   });
 
+  it("takes a city out of the address line, in any script", () => {
+    expect(rules("12, காந்தி தெரு, அண்ணா நகர், சென்னை 600040, பள்ளி அருகில்").address).toEqual({
+      line1: "12, காந்தி தெரு, அண்ணா நகர்",
+      landmark: "பள்ளி",
+      city: "Chennai",
+      pincode: "600040",
+    });
+    expect(rules("B-204, Sunshine Apartments, MG Road, Bangalore 560001, near the metro").address).toMatchObject({ city: "Bengaluru", line1: "B-204, Sunshine Apartments, MG Road" });
+  });
+
   it("takes a pincode-only reply as a correction", () => {
     expect(rules("Sorry, 411021 hai")).toMatchObject({ intent: "update_address", address: { pincode: "411021" } });
   });

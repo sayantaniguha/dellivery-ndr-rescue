@@ -6,17 +6,31 @@ const el = (tag, cls, text) => {
   return node;
 };
 
-const STATES = {
-  OPENED: ["Opened", ""],
-  AWAITING_REPLY: ["Waiting for customer", ""],
-  COLLECTING: ["Collecting details", ""],
-  AWAITING_CONFIRMATION: ["Waiting for a yes", ""],
-  WRITING: ["Updating TMS", "info"],
-  RESOLVED: ["Resolved", "good"],
-  OPTED_OUT: ["Opted out", ""],
-  CLOSED_POLITELY: ["Closed", ""],
-  HANDED_TO_OPS: ["Needs desk", "warn"],
+// Each state sits under one tab. The list shows the tab's name, so every label there can be
+// filtered on; the finer state shows on hover and in the chat header.
+const GROUPS = {
+  active: ["In progress", "info"],
+  desk: ["Needs desk", "warn"],
+  resolved: ["Resolved", "good"],
+  closed: ["Closed", ""],
 };
+const STATES = {
+  OPENED: ["active", "Opened"],
+  AWAITING_REPLY: ["active", "Waiting for customer"],
+  COLLECTING: ["active", "Collecting details"],
+  AWAITING_CONFIRMATION: ["active", "Waiting for a yes"],
+  WRITING: ["active", "Updating TMS"],
+  RESOLVED: ["resolved", ""],
+  OPTED_OUT: ["closed", "Opted out (sent STOP)"],
+  CLOSED_POLITELY: ["closed", "Closed after abuse"],
+  HANDED_TO_OPS: ["desk", ""],
+};
+function statusOf(c) {
+  if (c.humanTakeover) return { label: "Needs desk", tone: "warn", detail: `Taken over by ${c.takenOverBy}` };
+  const [group, detail] = STATES[c.state] || ["", c.state];
+  const [label, tone] = GROUPS[group] || [c.state, ""];
+  return { label, tone, detail };
+}
 const REASONS = {
   CUSTOMER_NOT_REACHABLE: "Not reachable",
   ADDRESS_ISSUE: "Address issue",
@@ -143,10 +157,12 @@ async function loadList() {
     ...conversations.map((c) => {
       const item = el("button", `item${c.id === state.selected ? " on" : ""}`);
       item.type = "button";
-      const [label, tone] = c.humanTakeover ? [`Desk: ${c.takenOverBy}`, "info"] : STATES[c.state] || [c.state, ""];
+      const st = statusOf(c);
+      const badge = el("span", `badge ${st.tone}`, st.label);
+      if (st.detail) badge.title = st.detail;
       const line1 = el("div", "line1");
-      line1.append(el("span", "", `${c.customerName} · ${c.awb}`), el("span", `badge ${tone}`, label));
-      const line2 = el("div", "line2", `${c.brand} · ${REASONS[c.reasonCode] || c.reasonCode} · ${c.city} · ${ago(c.updatedAt)}`);
+      line1.append(el("span", "name", `${c.customerName} · ${c.awb}`), badge);
+      const line2 = el("div", "line2", `${c.brand} · ${REASONS[c.reasonCode] || c.reasonCode} · ${c.city} · ${ago(c.updatedAt)}${c.humanTakeover ? ` · with ${c.takenOverBy}` : ""}`);
       item.append(line1, line2);
       if (c.lastMessage) item.append(el("div", "last", `${c.lastMessage.author === "customer" ? "Customer: " : ""}${c.lastMessage.text}`));
       item.addEventListener("click", () => select(c.id));
@@ -158,10 +174,22 @@ async function loadList() {
 function select(id) {
   state.selected = id;
   history.replaceState(null, "", `#${id}`);
+  document.body.classList.add("viewing");
+  window.scrollTo(0, 0);
   document.querySelectorAll(".item").forEach((n) => n.classList.remove("on"));
   loadDetail().catch(showError);
   loadList().catch(() => {});
 }
+
+// On a phone the open chat covers the list; this goes back to it.
+$("back").addEventListener("click", () => {
+  state.selected = null;
+  history.replaceState(null, "", location.pathname);
+  document.body.classList.remove("viewing");
+  $("detail").classList.add("hidden");
+  $("no-detail").classList.remove("hidden");
+  loadList().catch(showError);
+});
 
 // ---------- detail ----------
 let lastThreadKey = "";
@@ -179,12 +207,10 @@ async function loadDetail() {
   $("no-detail").classList.add("hidden");
   $("detail").classList.remove("hidden");
 
-  const [label, tone] = STATES[d.state] || [d.state, ""];
+  const st = statusOf(d);
   $("d-awb").textContent = `${d.ndr.awb} · ${d.ndr.brand}`;
-  $("d-state").textContent = label;
-  $("d-state").className = `badge ${tone}`;
-  $("d-takeover").textContent = d.humanTakeover ? `Taken over by ${d.takenOverBy}` : "";
-  $("d-takeover").classList.toggle("hidden", !d.humanTakeover);
+  $("d-state").textContent = st.detail ? `${st.label} · ${st.detail}` : st.label;
+  $("d-state").className = `badge ${st.tone}`;
   $("takeover").classList.toggle("hidden", d.humanTakeover || d.state === "OPTED_OUT");
   $("handback").classList.toggle("hidden", !d.humanTakeover);
   $("reply").classList.toggle("hidden", d.state === "OPTED_OUT");
@@ -242,7 +268,7 @@ function describe(payload) {
   if (!payload) return "";
   if (payload.date) return `${payload.date}${payload.slot ? `, ${payload.slot}` : ""}`;
   if (payload.pincode) return [payload.line1, payload.landmark, payload.city, payload.pincode].filter(Boolean).join(", ");
-  if (payload.mode) return payload.mode;
+  if (payload.mode) return ""; // "Switch to prepaid" already says it
   if (payload.reason) return payload.reason;
   return "";
 }
@@ -315,6 +341,7 @@ function start(user) {
   loadMetrics().catch(showError);
   loadList().catch(showError);
   loadDetail().catch(showError);
+  document.body.classList.toggle("viewing", Boolean(state.selected));
   timers = [
     setInterval(() => loadList().catch(() => {}), 5000),
     setInterval(() => loadMetrics().catch(() => {}), 10000),

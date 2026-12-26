@@ -1,5 +1,6 @@
 import { dayOfWeek, daysBetween } from "../../lib/time.js";
 import type { Slot } from "../../tms/types.js";
+import { cityNamed } from "../cities.js";
 import type { AddressParts, Intent, Language } from "./types.js";
 
 // Rules run before the LLM on every message. They handle the common replies for free, and
@@ -156,8 +157,9 @@ function parseAddress(text: string, city?: string): AddressParts | undefined {
   const body = text.slice(start).replace(pincodePhrase, ",");
   const lineParts: string[] = [];
   let landmark: string | undefined;
+  let namedCity: string | undefined;
   for (const raw of body.split(/[,،]/)) {
-    const part = raw.replace(/[.।]+$/u, "").trim();
+    const part = raw.replace(/[.।\s–-]+$/u, "").trim();
     if (!part) continue;
     const lm = landmarkBefore.exec(part) ?? landmarkAfter.exec(part) ?? landmarkAfterKeep.exec(part);
     if (lm && !landmark) {
@@ -165,6 +167,11 @@ function parseAddress(text: string, city?: string): AddressParts | undefined {
       continue;
     }
     if (city && part.toLowerCase() === city.toLowerCase()) continue;
+    const named = cityNamed(part);
+    if (named) {
+      namedCity = named;
+      continue;
+    }
     lineParts.push(part);
   }
 
@@ -172,6 +179,7 @@ function parseAddress(text: string, city?: string): AddressParts | undefined {
   if (lineParts.length > 0 && (house || lineParts.length > 1)) parts.line1 = lineParts.join(", ");
   if (landmark) parts.landmark = landmark;
   if (pincode) parts.pincode = pincode;
+  if (namedCity) parts.city = namedCity;
   return Object.keys(parts).length > 0 ? parts : undefined;
 }
 
