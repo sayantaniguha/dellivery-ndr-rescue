@@ -57,7 +57,7 @@ const slotNames: Record<Language, Record<Slot, string>> = {
   ta: { morning: "காலை", afternoon: "மதியம்", evening: "மாலை" },
 };
 const partNames: Record<Language, Record<MissingAddressPart, string>> = {
-  en: { house: "house or flat number", landmark: "a nearby landmark", pincode: "6-digit pincode" },
+  en: { house: "the house or flat number", landmark: "a nearby landmark", pincode: "the 6-digit pincode" },
   hinglish: { house: "ghar ya flat number", landmark: "paas ka koi landmark", pincode: "6 digit pincode" },
   hi: { house: "मकान या फ़्लैट नंबर", landmark: "पास का कोई लैंडमार्क", pincode: "6 अंकों का पिनकोड" },
   ta: { house: "வீடு அல்லது பிளாட் எண்", landmark: "அருகிலுள்ள அடையாளம்", pincode: "6 இலக்க பின்கோடு" },
@@ -142,7 +142,7 @@ const en: Texts = {
   bad_day: (r) => `Sorry, we can only deliver from ${r.firstDay} to ${r.lastDay}, and not on Sunday. Which of those days works?`,
   confirm_reattempt: (r, l) => `Just to confirm: we'll deliver on ${formatDate(r.date, l)}, in the ${slotNames.en[r.slot]}. Is that right?`,
   done_reattempt: (r, l) => `Done. Your delivery is booked for ${formatDate(r.date, l)}, ${slotNames.en[r.slot]}. Thank you!`,
-  ask_address: (r, l) => `Thanks. Please also send the ${list(r.missing.map((m) => partNames[l][m]), l)}.`,
+  ask_address: (r, l) => `Thanks. Please also send ${list(r.missing.map((m) => partNames[l][m]), l)}.`,
   bad_pincode: (r) => `${r.pincode} doesn't look right: a pincode has 6 digits. Could you send the correct pincode?`,
   unserviceable_pincode: (r) => `Sorry, we don't deliver to pincode ${r.pincode}. Could you check it and send it again?`,
   confirm_address: (r) => `Just to confirm the new address: ${r.line1}, near ${r.landmark}, ${r.city} ${r.pincode}. Is that right?`,

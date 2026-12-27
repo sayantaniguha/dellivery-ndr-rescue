@@ -172,4 +172,9 @@ describe("templates", () => {
     expect(render({ key: "confirm_reattempt", date: "2026-12-24", slot: "evening" }, "hi")).toContain("गुरुवार");
     expect(render({ key: "confirm_reattempt", date: "2026-12-24", slot: "evening" }, "ta")).toContain("வியாழன்");
   });
+
+  it("asks for missing address parts in plain English", () => {
+    expect(render({ key: "ask_address", missing: ["landmark"] }, "en")).toBe("Thanks. Please also send a nearby landmark.");
+    expect(render({ key: "ask_address", missing: ["pincode"] }, "en")).toBe("Thanks. Please also send the 6-digit pincode.");
+  });
 });
